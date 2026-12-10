@@ -1,0 +1,1762 @@
+'use strict';
+// Peg Drop: an original peg-board chip game. Logical canvas is 1920x1080, scaled to fit.
+
+const W = 1920, H = 1080;
+const cv = document.getElementById('c');
+const ctx = cv.getContext('2d');
+let scale = 1, offX = 0, offY = 0, dpr = 1;
+
+function resize() {
+  dpr = window.devicePixelRatio || 1;
+  cv.width = Math.round(innerWidth * dpr);
+  cv.height = Math.round(innerHeight * dpr);
+  scale = Math.min(cv.width / W, cv.height / H);
+  offX = (cv.width - W * scale) / 2;
+  offY = (cv.height - H * scale) / 2;
+}
+addEventListener('resize', resize);
+resize();
+
+// ---------- Board layout ----------
+const SLOT_W = 120, NSLOT = 9, CX = W / 2;
+const L = CX - SLOT_W * NSLOT / 2, R = CX + SLOT_W * NSLOT / 2;
+const ROWS = 12, PEG_TOP = 225, ROW_H = 52, PR = 8, BR = 17, SR = 4, STICK_HALF = 24;
+const DIV_TOP = 842, FLOOR = 930, FLOOR3D = 1040, FLARE = 1.1, DROP_Y = 172, BOARD_TOP = 96;
+const G = 1900, REST = 0.38, JIT = 40, MAXV = 1300;
+const START_CHIPS = 5, GOLD_START = 4, RING_COUNT = 3, RING_PTS = 100, BOUNCE_PTS = 10, BOUNCY_X = 5, MAX_LIVE = 24;
+const DROP_GAP = 0.25;   // seconds between drops: chips can be dropped one after another
+const BOUNCY_SECONDS = 12;   // after this long in play, bouncy pieces stop flinging (and paying for) a chip
+const WARPS_PER_LEVEL = 5;
+const BASE_VALUES = [100, 500, 1000, 0, 10000, 0, 1000, 500, 100];
+
+const C = {
+  teal: '#2ee6d6', gold: '#ffc53d', pink: '#ff4fae', ring: '#9fe8ff', ink: '#06121f',
+  violet: '#b07dff', green: '#5dff8f', midas: '#fff1a8', bezelA: '#0f5361', bezelB: '#062a35',
+};
+const CHIP_COLORS = ['#c3ccd6'];   // plain chips are all silver; golden and charging chips keep their own colors
+const RARITY = {
+  1: { stars: '★', name: 'COMMON', color: C.teal, weight: 10, bg: '#103a4d' },
+  2: { stars: '★★', name: 'RARE', color: C.violet, weight: 4, bg: '#241a44' },
+  3: { stars: '★★★', name: 'VERY RARE', color: C.gold, weight: 1.5, bg: '#3a2f10' },
+  4: { stars: '★★★★', name: 'ULTRA RARE', color: C.pink, weight: 0.6, bg: '#45102e' },
+  5: { stars: '★★★★★', name: 'LEGENDARY', color: '#ff8a3d', weight: 0.25, bg: '#4a2108' },
+};
+
+function slotColor(base) {
+  if (base >= 10000) return '#ffc53d';
+  if (base >= 1000) return '#3f8cff';
+  if (base >= 500) return '#2fbf7f';
+  if (base >= 100) return '#5b6f8f';
+  return '#8a2342';
+}
+// Up to $999 billion in full; from a trillion up, in words with 3 figures ("$8.30 quintillion"),
+// since past about 9 quadrillion the game can't hold every digit anyway
+const BIG_NAMES = ['trillion', 'quadrillion', 'quintillion', 'sextillion', 'septillion', 'octillion', 'nonillion', 'decillion'];
+function money(n) {
+  const a = Math.abs(n);
+  if (a < 1e12) return '$' + Math.round(n).toLocaleString();
+  const k = Math.floor(Math.log10(a) / 3) - 4;
+  if (k >= BIG_NAMES.length) return '$' + n.toExponential(2);
+  let v = n / Math.pow(10, 12 + 3 * k), d = Math.abs(v) >= 100 ? 0 : Math.abs(v) >= 10 ? 1 : 2;
+  if (+v.toFixed(d) >= 1000 && k + 1 < BIG_NAMES.length) return money(Math.sign(n) * Math.pow(10, 15 + 3 * k));   // 999.99 rounds up
+  return `$${v.toFixed(d)} ${BIG_NAMES[k]}`;
+}
+
+// Pegs
+const pegs = [];
+for (let r = 0; r < ROWS; r++) {
+  const y = PEG_TOP + r * ROW_H;
+  // odd rows line up with the pocket dividers (so the last row, row 11, sits right above them: user asked 2026-12-08)
+  if (r % 2 === 1) for (let i = 0; i <= NSLOT; i++) pegs.push(mkPeg(L + i * SLOT_W, y, r, i === 0 || i === NSLOT));
+  else for (let i = 0; i < NSLOT; i++) pegs.push(mkPeg(L + (i + 0.5) * SLOT_W, y, r, false));
+}
+function mkPeg(x, y, row, wall) {
+  return { x, y, row, r: PR, base: 'normal', type: 'normal', flash: 0, used: false, cap: false, wall, removed: false };
+}
+for (let i = 1; i < NSLOT; i++) pegs.push({ x: L + i * SLOT_W, y: DIV_TOP, row: ROWS, r: 6, base: 'normal', type: 'normal', flash: 0, used: false, cap: true, wall: false, removed: false });
+const playPegs = pegs.filter(p => !p.cap && !p.wall);
+
+// Jagged side walls: a triangular tooth sticks out from each side wall at every odd peg row (where that
+// row's end peg would sit against the wall), so the walls zigzag. Each tooth is also a light: a chip
+// touching it lights it, and when the teeth on both sides of the same row are lit, the pegs in that row
+// pay double bounce points for the rest of the round (x2, x4... as it repeats). Reset every round.
+const TOOTH = 36;   // how far a tooth sticks into the board (a chip still fits between it and the next peg)
+const teeth = [];
+for (const side of [-1, 1]) for (let r = 1; r < ROWS; r += 2) {
+  const wx = side < 0 ? L : R, y = PEG_TOP + r * ROW_H;
+  teeth.push({ side, row: r, wx, ax: wx - side * TOOTH, y, y0: Math.max(BOARD_TOP + 96, y - ROW_H), y1: y + ROW_H, lit: false, litFlash: 0 });
+}
+const rowMult = Array(ROWS + 1).fill(1);
+function resetTeeth() { for (const t of teeth) { t.lit = false; t.litFlash = 0; } rowMult.fill(1); }
+function lightTooth(t) {
+  if (state !== 'play' || t.lit) return;
+  t.lit = true; t.litFlash = 1;
+  const o = teeth.find(x => x.row === t.row && x !== t);
+  if (!o.lit) return;
+  rowMult[t.row] *= 2; t.lit = o.lit = false;
+  for (const p of playPegs) if (p.row === t.row) p.flash = 1;
+  popups.push({ x: CX, y: t.y - 28, text: `ROW x${rowMult[t.row]}`, color: C.gold, size: 40, t: 0 });
+  sfx.goal();
+}
+function toothCollide(b, t) {
+  if (Math.abs(b.y - t.y) > ROW_H + BR) return;
+  if (t.side < 0 ? b.x > t.ax + BR : b.x < t.ax - BR) return;
+  for (const [x1, y1, x2, y2] of [[t.wx, t.y0, t.ax, t.y], [t.ax, t.y, t.wx, t.y1]]) {
+    const dx = x2 - x1, dy = y2 - y1;
+    let k = ((b.x - x1) * dx + (b.y - y1) * dy) / (dx * dx + dy * dy);
+    k = k < 0 ? 0 : k > 1 ? 1 : k;
+    const vn = collide(b, x1 + dx * k, y1 + dy * k, 2);
+    if (vn > 0 && !b.landed) { bounced(b, vn); lightTooth(t); if (vn > 70) tick(t.row, vn); }
+  }
+}
+
+// Links: a wall always joins two neighbouring pegs, a peg and the one just below it
+// to the left or right, or the one straight below it. (Called "holes" in the code: the places a wall can go.)
+const holes = [];
+// A wall can also run straight down, from a peg to the one two rows below it.
+for (const a of playPegs) for (const b of playPegs) {
+  const diag = b.row === a.row + 1 && Math.abs(b.x - a.x) === SLOT_W / 2;
+  const vert = b.row === a.row + 2 && b.x === a.x;
+  if (!(diag || vert)) continue;   // the top row of pegs counts too
+  holes.push({ a, b, vert, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, x1: a.x, y1: a.y, x2: b.x, y2: b.y, stick: null });
+}
+let sticks = [];
+// kind: 'guide' (low bounce), 'clone' (pink), 'bouncy' (violet)
+function makeStick(hole, kind) {
+  const s = { hole, kind, x: hole.x, y: hole.y, x1: hole.x1, y1: hole.y1, x2: hole.x2, y2: hole.y2,
+    half: Math.hypot(hole.x2 - hole.x1, hole.y2 - hole.y1) / 2, used: false, flash: 0 };
+  hole.stick = s;
+  return s;
+}
+const stickColor = k => k === 'clone' ? C.pink : k === 'bouncy' ? C.violet : C.teal;
+// Two walls may not meet at the same lower peg: that V would trap chips.
+function linkOk(h) {
+  if (h.a.removed || h.b.removed) return false;
+  return !!h.stick || !holes.some(o => o !== h && o.stick && o.b === h.b);
+}
+// For icons and the key: a short wall at an angle
+function demoStick(x, y, a, kind, half = STICK_HALF) {
+  const dx = Math.cos(a) * half, dy = Math.sin(a) * half;
+  return { kind, x, y, x1: x - dx, y1: y - dy, x2: x + dx, y2: y + dy, used: false, flash: 0 };
+}
+
+// ---------- Upgrades (r = rarity in stars) ----------
+const UPGRADES = [
+  // chip stack
+  { id: 'extraChip', r: 1, name: 'Extra Chip', desc: 'One more chip in your stack, every round.' },
+  { id: 'extraChips2', r: 2, name: '+2 Chips', desc: 'Two more chips in your stack, every round.' },
+  { id: 'extraChips3', r: 3, name: '+3 Chips', desc: 'Three more chips in your stack, every round.' },
+  { id: 'goldenChip', r: 2, name: 'Golden Chip', desc: 'A gold chip at the bottom of your stack. x3 on its bounces and its pocket.' },
+  { id: 'chargingChip', r: 2, name: 'Charging Chip', desc: 'A chip at the bottom of your stack that gains value with every peg bounce.' },
+  // pegs
+  { id: 'bouncyPegs', r: 1, name: 'Bouncy Pegs', desc: 'Two violet pegs that launch chips faster and pay 5x bounce points.', place: 'peg', count: 2 },
+  { id: 'magnet', r: 2, name: 'Magnet Peg', desc: 'A green peg that pulls falling chips toward it.', place: 'peg' },
+  { id: 'midasPeg', r: 3, name: 'Midas Peg', desc: 'Any chip that touches it turns golden: x3 on everything.', place: 'peg' },
+  { id: 'clonePeg', r: 4, name: 'Clone Peg', desc: 'Turn any peg pink so it clones chips.', place: 'peg' },
+  { id: 'goldPeg', r: 2, name: 'Golden Peg', desc: 'A peg that doubles a chip on every drop, for good.', place: 'peg' },
+  { id: 'ringPeg', r: 1, name: 'Bonus Ring', desc: 'A ring peg worth $100 on every drop, for good.', place: 'peg' },
+  { id: 'removePeg', r: 1, name: 'Remove Peg', desc: 'Take a peg off the board to open up a path.', place: 'peg' },
+  { id: 'removePegs', r: 3, name: 'Remove 3 Pegs', desc: 'Take three pegs off the board.', place: 'peg', count: 3 },
+  // walls
+  { id: 'guideWall', r: 1, name: 'Wall', desc: 'Add a guide wall between two pegs, or take any wall off the board.', place: 'hole' },
+  { id: 'wallPack', r: 3, name: 'Wall Pack', desc: 'Place or swap three guide walls.', place: 'hole', count: 3 },
+  { id: 'bouncyWalls', r: 3, name: 'Bouncy Walls', desc: 'Place or swap three violet walls: ricochet traps that pay 5x bounce points.', place: 'hole', count: 3 },
+  { id: 'cloneWall', r: 3, name: 'Clone Wall', desc: 'A pink wall that clones each chip that hits it.', place: 'hole' },
+  // pockets
+  { id: 'pocket3', r: 1, name: 'Pocket +$3,000', desc: 'Pick any pocket, even a $0 one. It pays $3,000 more.', place: 'slot', bonus: 3000 },
+  { id: 'pocket6', r: 2, name: 'Pocket +$6,000', desc: 'Pick any pocket, even a $0 one. It pays $6,000 more.', place: 'slot', bonus: 6000 },
+  { id: 'pocket10', r: 3, name: 'Pocket +$10,000', desc: 'Pick any pocket, even a $0 one. It pays $10,000 more.', place: 'slot', bonus: 10000 },
+  { id: 'slotBoost', r: 1, name: 'Pocket Boost', desc: 'All a pocket pays goes x1.5, bonuses included. A $0 pocket becomes $500.', place: 'slot' },
+  { id: 'doubleSlot', r: 2, name: 'Double Pocket', desc: 'Doubles all a pocket pays, bonuses included. A $0 pocket becomes $1,000.', place: 'slot' },
+  { id: 'bonanza', r: 3, name: 'Bonanza', desc: 'Every pocket pays $10,000 to $50,000 more, drawn when you take it.' },
+  { id: 'warpPocket', r: 3, name: 'Warp Pocket', desc: '5 chips a round warp up top, +1 multiplier each. Stack it: +5 warps, +1 more.', place: 'slot' },
+  { id: 'multPocket', r: 3, name: 'Multiplier Pocket', desc: 'Each chip landing here adds +2 to the round multiplier for the rest of the round.', place: 'slot' },
+  // other
+  { id: 'goldRush', r: 2, name: 'Gold Rush', desc: 'Two more gold pegs appear on every drop.' },
+  { id: 'bigMult', r: 5, name: 'Mega Multiplier', desc: 'Gold pegs can now take a chip up to x16.' },
+];
+// Death Match wheel prizes: all legendary, only won on the wheel, never in the card draft
+const WHEEL = [
+  { id: 'megaBonanza', r: 5, wheel: 'MEGA|BONANZA', name: 'Mega Bonanza', desc: 'Every pocket pays a fortune more.' },
+  { id: 'chips5', r: 5, wheel: '+5|CHIPS', name: '+5 Chips', desc: 'Five more chips in your stack, every round.' },
+  { id: 'jackpotPocket', r: 5, wheel: 'JACKPOT|POCKET', name: 'Jackpot Pocket', desc: 'Once per run. Pick a pocket: it pays x5, bonuses included. A $0 pocket becomes $5,000.', place: 'slot' },
+  { id: 'cloneStorm', r: 5, wheel: 'CLONE|STORM', name: 'Clone Storm', desc: 'Place or swap three pink clone walls.', place: 'hole', count: 3 },
+  { id: 'goldenStack', r: 5, wheel: 'GOLDEN|STACK', name: 'Golden Stack', desc: 'Two more golden chips at the bottom of your stack, every round.' },
+  { id: 'midasTrio', r: 5, wheel: 'MIDAS|TRIO', name: 'Midas Trio', desc: 'Three Midas pegs: any chip that touches one turns golden.', place: 'peg', count: 3 },
+  { id: 'goldFever', r: 5, wheel: 'GOLD|FEVER', name: 'Gold Fever', desc: 'Four more gold pegs appear on every drop.' },
+  { id: 'multSurge', r: 5, wheel: 'MULTIPLIER|SURGE', name: 'Multiplier Surge', desc: 'Every round starts with +5 on the round multiplier.' },
+];
+const upgradeById = Object.fromEntries(UPGRADES.concat(WHEEL).map(u => [u.id, u]));
+
+// ---------- State ----------
+let state = 'title';   // title | upgrade | wheel | place | play | over
+let level = 1, goal = 0, roundScore = 0, total = 0, chipsLeft = 0, chipsPerLevel = START_CHIPS;
+let stack = [], specials = [], roundMult = 1, lastScore = 0, lastGoal = 0;
+let goldCount = GOLD_START, rerolls = 0, hoverReroll = false, maxMult = 8, goalHit = false, bestDrop = 0, runBestDrop = 0;
+let slots = [], taken = {}, offers = [], placing = null, hoverCard = -1, hoverTarget = null;
+let chips = [], popups = [], parts = [], ripples = [], banner = null, shake = 0;
+let chipNo = 0, overAt = 0, time = 0, newBest = false, freePlay = false, chipsDropped = 0, lastDrop = -9, continues = 0, gemsEarned = 0;
+let gems = +(localStorage.getItem('pegdrop.gems') || 0);
+let multBonus = 0, wheel = null;   // Multiplier Surge; the Death Match wheel
+function addGems(n) { gems += n; localStorage.setItem('pegdrop.gems', String(gems)); }
+let best = +(localStorage.getItem('pegdrop.best2') || 0);
+let bestLevel = +(localStorage.getItem('pegdrop.bestLevel') || 0);
+let muted = localStorage.getItem('pegdrop.muted') === '1';
+let aimX = CX, mx = CX, my = H / 2;
+const keys = {};
+
+// The game is 10 levels of 4 rounds. `level` in the code counts rounds: 1 to 40, then the Death Match.
+// Level 1: $1,000, $5,000, $10,000, $20,000. Each later level starts at double the last level's top goal
+// and goes 1x, 1.25x, 1.5x, 2x of that, so the top goal is 4x the last level's
+// (level 2: $40,000 to $80,000 ... level 10: $2,621,440,000 to $5,242,880,000).
+// After level 10 comes the Death Match: endless rounds (goals keep going the same way, as levels 11, 12...),
+// a legendary prize wheel after every cleared round, and no continues.
+const LEVELS = 10, ROUNDS_PER = 4, LAST_ROUND = LEVELS * ROUNDS_PER;
+const lvlOf = r => Math.ceil(r / ROUNDS_PER), rndOf = r => (r - 1) % ROUNDS_PER + 1;
+const inDeathMatch = r => r > LAST_ROUND;
+const lvlName = r => inDeathMatch(r) ? `DEATH MATCH · ROUND ${r - LAST_ROUND}` : `LEVEL ${lvlOf(r)} · ROUND ${rndOf(r)}`;
+// The goal you actually face: in the Death Match it's the table goal or 1.5x your last round's score,
+// whichever is bigger (rounded up to 3 figures), so a lucky round raises the bar for the next one
+function goalNow(r) {
+  const g = goalFor(r);
+  if (!inDeathMatch(r) || !lastScore) return g;
+  const want = lastScore * 1.5, mag = Math.pow(10, Math.max(0, Math.floor(Math.log10(want)) - 2));
+  return Math.max(g, Math.ceil(want / mag) * mag);
+}
+function goalFor(r) {
+  const lv = lvlOf(r), i = rndOf(r) - 1;
+  if (lv === 1) return [1000, 5000, 10000, 20000][i];
+  return 10000 * Math.pow(4, lv - 1) * [1, 1.25, 1.5, 2][i];
+}
+const continueCost = () => 5 * Math.pow(2, continues);
+function makeSlots() { return BASE_VALUES.map(v => ({ base: v, v, boost: 0, bonus: 0, dbl: 0, warp: 0, warpUsed: 0, multP: 0, flash: 0, lit: false, litFlash: 0 })); }
+// Pocket lights: a chip landing in a pocket lights it; once all 9 are lit, every pocket pays double for the
+// rest of the round and the lights go out to be lit again (x2, x4, x8...). Back to x1 at the next round.
+let litMult = 1;
+const pays = s => s.v * (state === 'play' ? litMult : 1);   // between rounds pockets show their own value
+function lightPocket(s) {
+  if (s.lit) return;
+  s.lit = true; s.litFlash = 1;
+  if (!slots.every(o => o.lit)) return;
+  litMult *= 2;
+  for (const o of slots) { o.lit = false; o.flash = 1; }
+  banner = { text: 'ALL POCKETS LIT!', sub: `Every pocket pays x${litMult} for the rest of this round`, t: 0, color: C.gold };
+  confetti(); sfx.big();
+}
+// What a pocket pays once its upgrades are counted
+// Pocket Boost: x1.5 of everything (user's choice 2026-12-08: the old +50% of the printed prize was too small), $500 on a $0.
+// Double Pocket: x2, or $1,000 if the pocket pays $0. Bonuses added later are boosted too, since this is worked out fresh.
+function slotValue(s) {
+  let v = s.base + s.bonus;
+  for (let k = 0; k < s.boost; k++) v = v > 0 ? Math.round(v * 1.5) : 500;
+  for (let k = 0; k < s.dbl; k++) v = v > 0 ? v * 2 : 1000;
+  for (let k = 0; k < (s.jack || 0); k++) v = v > 0 ? v * 5 : 5000;
+  return v;
+}
+
+function newRun() {
+  for (const p of pegs) { p.base = 'normal'; p.type = 'normal'; p.used = false; p.removed = false; }
+  for (const h of holes) h.stick = null;
+  sticks = [];
+  slots = makeSlots();
+  level = 1; total = 0; chipsPerLevel = START_CHIPS; goldCount = GOLD_START; maxMult = 8;
+  taken = {}; specials = []; lastPick = null; multBonus = 0; wheel = null; runBestDrop = 0; newBest = false; lastScore = 0; lastGoal = 0; continues = 0; gemsEarned = 0;
+  // Starting layout (user, 2026-12-09): the 4 starting walls form two funnels, a mirrored V of two walls
+  // slanting inward with a one-peg gap at the bottom. Guide walls funnel up high, pink clone walls lower down.
+  // Where each funnel sits is random. Plus one pink clone peg.
+  const funnels = (r0, r1) => {
+    const out = [];
+    for (const lh of holes) {
+      if (lh.vert || lh.a.row < r0 || lh.a.row > r1 || lh.b.x < lh.a.x) continue;   // left side slants down-right
+      const rh = holes.find(o => !o.vert && o.a.row === lh.a.row && o.b.x < o.a.x && Math.abs(o.b.x - lh.b.x - SLOT_W) < 1);
+      if (rh) out.push([lh, rh]);
+    }
+    return shuffle(out);
+  };
+  let pinkPegs = 1;
+  const guide = funnels(1, 4)[0];
+  if (guide) for (const h of guide) sticks.push(makeStick(h, 'guide'));
+  const clone = funnels(5, 8).find(f => f.every(h => !h.stick && linkOk(h) && !sticks.some(st => st.hole.a === h.a || st.hole.b === h.b || st.hole.a === h.b || st.hole.b === h.a)));
+  if (clone) for (const h of clone) sticks.push(makeStick(h, 'clone')); else pinkPegs += 2;
+  const onWall = p => sticks.some(st => st.hole.a === p || st.hole.b === p);
+  const pp = shuffle(playPegs.filter(p => p.row >= 3 && p.row <= 9 && !onWall(p)));
+  for (let i = 0; i < pinkPegs; i++) pp[i].base = pp[i].type = 'pink';
+  rearm();
+  startLevel();   // round 1 starts straight away; upgrades come after each cleared round
+}
+
+// rearm() first, so permanent special pegs used up in the last round show what they really are
+// The cards can't be clicked for a moment after they appear, so a click meant for dropping chips
+// doesn't pick one by accident (user asked 2026-12-08). Keys 1-3 work straight away.
+const CARD_LOCK = 0.9;
+let upgradeAt = -9, lastPick = null;
+function openUpgrades() { rearm(); state = 'upgrade'; offers = pickOffers(); rerolls = 1; upgradeAt = time; }
+
+function startLevel() {
+  goal = goalNow(level);
+  roundScore = 0; goalHit = false; chipsDropped = 0; roundMult = lvlOf(level) + multBonus;   // the base multiplier is the level number (+ Multiplier Surge)
+  stack = Array(chipsPerLevel).fill('normal').concat(specials);
+  chipsLeft = stack.length;
+  for (const s of slots) { s.warpUsed = 0; s.lit = false; s.litFlash = 0; }
+  litMult = 1; resetTeeth();
+  chips = []; popups = [];
+  for (const p of pegs) if (p.base === 'normal') p.type = 'normal';
+  rearm();
+  state = 'play';
+  banner = { text: lvlName(level), sub: `Goal: ${money(goal)}  ·  points x${roundMult}`, t: 0, color: inDeathMatch(level) ? C.pink : C.teal };
+  sfx.level();
+}
+
+// On every drop: special pegs come back and gold and ring pegs are topped up
+function rearm() {
+  for (const p of pegs) { p.used = false; if (p.base !== 'normal') p.type = p.base; }
+  for (const s of sticks) s.used = false;
+  topUp('gold', goldCount);
+  topUp('ring', RING_COUNT);
+}
+function topUp(type, want) {
+  let have = playPegs.filter(p => p.type === type).length;
+  const pool = playPegs.filter(p => p.type === 'normal' && p.row >= 1);
+  shuffle(pool);
+  for (const p of pool) { if (have >= want) break; p.type = type; p.flash = 1; have++; }
+}
+function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; }
+
+const liveChips = () => chips.filter(c => !c.landed);
+// Chips can be dropped one after another, without waiting for the last one to land.
+// Reaching the goal doesn't stop the round: the rest of the stack can still be dropped.
+function dropReady() { return state === 'play' && (chipsLeft > 0 || freePlay); }
+function canDrop() { return dropReady() && time - lastDrop >= DROP_GAP && liveChips().length < MAX_LIVE; }
+
+function makeChip(x, y, kind) {
+  const color = kind === 'golden' ? C.gold : kind === 'charging' ? C.violet : CHIP_COLORS[chipNo % CHIP_COLORS.length];
+  return { x, y, vx: 0, vy: 0, kind, golden: kind === 'golden', charging: kind === 'charging', charge: 1, mult: 1, age: 0, bouncyHits: 0,
+    landed: false, lane: -1, fade: 1, still: 0, chkY: y, ghost: 0, spin: 0, trail: [], color, clonedBy: new Set() };
+}
+// Everything a chip scores is multiplied by this (gold pegs, golden x3, charge), then by the level's score multiplier
+function chipFactor(b) { return b.mult * (b.golden ? 3 : 1) * b.charge; }
+
+function drop() {
+  if (!canDrop()) return;
+  rearm();
+  lastDrop = time;
+  const kind = freePlay ? 'normal' : stack.shift();
+  chipsLeft = stack.length;
+  chipsDropped++;
+  const c = makeChip(aimX, DROP_Y, kind);
+  chipNo++;
+  c.vx = (Math.random() - 0.5) * 30;
+  chips.push(c);
+  sfx.drop();
+}
+
+// ---------- Physics ----------
+let lastTick = 0;
+function collide(b, px, py, rad, rest = REST, fling = 0) {
+  const min = BR + rad, dx = b.x - px, dy = b.y - py;
+  if (dx > min || dx < -min || dy > min || dy < -min) return -1;
+  const d2 = dx * dx + dy * dy;
+  if (d2 >= min * min) return -1;
+  const d = Math.sqrt(d2);
+  let nx, ny;
+  if (d < 0.001) { nx = Math.random() < 0.5 ? -1 : 1; ny = 0; } else { nx = dx / d; ny = dy / d; }
+  b.x = px + nx * min; b.y = py + ny * min;
+  const vn = b.vx * nx + b.vy * ny;
+  if (vn >= 0) return 0;
+  b.vx -= (1 + rest) * vn * nx; b.vy -= (1 + rest) * vn * ny;
+  if (fling) { const out = b.vx * nx + b.vy * ny; if (out < fling) { b.vx += (fling - out) * nx; b.vy += (fling - out) * ny; } }
+  // a little friction along the surface, which also sets the chip spinning
+  const tx = -ny, ty = nx, vt = b.vx * tx + b.vy * ty;
+  b.vx -= vt * 0.05 * tx; b.vy -= vt * 0.05 * ty;
+  b.spin += vt * 0.004;
+  b.vx += (Math.random() - 0.5) * JIT;
+  return -vn;
+}
+
+function bounced(b, vn) {
+  if (b.charging && vn > 70 && b.charge < 5) b.charge = Math.min(5, Math.round((b.charge + 0.1) * 10) / 10);
+}
+// Every peg bounce scores; bouncy pegs and walls pay 5x
+function bouncePay(b, x, y, k = 1, color = 'rgba(255,255,255,0.8)', size = 18) {
+  const pts = Math.round(BOUNCE_PTS * k * chipFactor(b) * roundMult);
+  if (pts <= 0) return;
+  addScore(pts);
+  popups.push({ x, y: y - 18, text: '+' + money(pts), color, size, t: 0 });
+}
+function bouncyPay(b, x, y) {
+  if (b.age > BOUNCY_SECONDS || b.bouncyHits >= 40) return;
+  b.bouncyHits++;
+  bouncePay(b, x, y, BOUNCY_X, C.violet, 26);
+}
+
+function onPegHit(p, b, vn) {
+  p.flash = 1;
+  bounced(b, vn);
+  const rm = rowMult[p.row] || 1;
+  if (p.type !== 'bouncy' && vn > 60) bouncePay(b, p.x, p.y, rm, rm > 1 ? C.gold : undefined);
+  if (vn > 90) ripples.push({ x: p.x, y: p.y, t: 0, color: p.type === 'pink' ? C.pink : p.type === 'gold' ? C.gold : p.type === 'bouncy' ? C.violet : '#bff6ff' });
+  switch (p.type) {
+    case 'gold':
+      p.type = 'normal';
+      b.mult = Math.min(b.mult * 2, maxMult);
+      burst(p.x, p.y, C.gold, 24, 380);
+      popups.push({ x: p.x, y: p.y - 24, text: 'x' + b.mult, color: C.gold, size: 40, t: 0 });
+      sfx.gold(b.mult);
+      break;
+    case 'ring': {
+      p.type = 'normal';
+      const pts = Math.round(RING_PTS * chipFactor(b) * roundMult * rm);
+      addScore(pts);
+      burst(p.x, p.y, C.ring, 14, 260);
+      popups.push({ x: p.x, y: p.y - 22, text: '+' + money(pts), color: C.ring, size: 30, t: 0 });
+      sfx.ring();
+      break;
+    }
+    case 'pink':
+      if (!cloneFrom(b, p) && vn > 70) tick(p.row, vn);
+      break;
+    case 'bouncy':
+      bouncyPay(b, p.x, p.y); sfx.boing();
+      break;
+    case 'midas':
+      if (!b.golden) {
+        b.golden = true; b.color = C.gold;
+        burst(p.x, p.y, C.midas, 30, 420);
+        popups.push({ x: p.x, y: p.y - 26, text: 'GOLDEN! x3', color: C.gold, size: 34, t: 0 });
+        sfx.gold(4);
+      } else if (vn > 70) tick(p.row, vn);
+      break;
+    default:
+      if (vn > 70) tick(p.row, vn);
+  }
+}
+function tick(row, vn) { if (time - lastTick > 0.03) { lastTick = time; sfx.peg(row, vn); } }
+
+// Each pink peg or wall clones a given chip once (its clones can't use it again either)
+function cloneFrom(b, src) {
+  if (b.clonedBy.has(src) || liveChips().length >= MAX_LIVE) return false;
+  b.clonedBy.add(src); src.flash = 1;
+  const c = makeChip(b.x, b.y, b.kind);
+  Object.assign(c, { color: b.color, golden: b.golden, charging: b.charging, charge: b.charge, mult: b.mult, age: b.age, clonedBy: new Set(b.clonedBy) });
+  if (src.x1 !== undefined) {
+    // A pink wall: the clone appears on the far side of the wall, moving away from it
+    const dx = src.x2 - src.x1, dy = src.y2 - src.y1, len = Math.hypot(dx, dy);
+    let t = ((b.x - src.x1) * dx + (b.y - src.y1) * dy) / (len * len);
+    t = t < 0.15 ? 0.15 : t > 0.85 ? 0.85 : t;
+    const px = src.x1 + dx * t, py = src.y1 + dy * t;
+    let nx = -dy / len, ny = dx / len;
+    if ((b.x - px) * nx + (b.y - py) * ny < 0) { nx = -nx; ny = -ny; }   // n points to the chip's side
+    const gap = BR + SR + 2;
+    c.x = px - nx * gap; c.y = py - ny * gap;
+    let vn = b.vx * nx + b.vy * ny;
+    c.vx = b.vx - 2 * vn * nx; c.vy = b.vy - 2 * vn * ny;   // mirrored through the wall
+    vn = c.vx * -nx + c.vy * -ny;
+    if (vn < 120) { c.vx += (120 - vn) * -nx; c.vy += (120 - vn) * -ny; }   // always heading away from it
+    c.vx += (Math.random() - 0.5) * 40; c.spin = -b.spin;
+    c.x = Math.max(L + BR, Math.min(R - BR, c.x));
+    c.chkY = c.y;
+  } else {
+    c.vx = -b.vx + (Math.random() - 0.5) * 140; c.vy = b.vy - 40; c.spin = -b.spin;
+  }
+  chips.push(c);
+  burst(b.x, b.y, C.pink, 22, 340);
+  popups.push({ x: b.x, y: b.y - 30, text: 'CLONE!', color: C.pink, size: 34, t: 0 });
+  sfx.clone();
+  return true;
+}
+
+function stepChip(b, dt) {
+  b.age += dt;
+  // A landed chip that reaches the pocket floor rolls down the pocket's front and off the bottom of the board
+  if (b.landed && b.y > FLOOR - BR) {
+    if (b.faceX0 == null) { b.faceX0 = b.x; b.spin = b.x < CX ? -2 : 2; }
+    b.vy = Math.max(260, Math.min(700, b.vy + G * dt)); b.vx = 0;
+    b.y += b.vy * dt;
+    b.x = CX + (b.faceX0 - CX) * (1 + (FLARE - 1) * (b.y - (FLOOR - BR)) / (FLOOR3D - FLOOR));   // follows the flare
+    if (b.y > H + BR) b.fade = 0;
+    return;
+  }
+  b.vy += G * dt;
+  // Magnet pegs pull falling chips sideways toward them (only from a row or more above,
+  // so a chip is never held on top of the magnet itself)
+  if (!b.landed) for (const p of playPegs) {
+    if (p.type !== 'magnet') continue;
+    const dx = p.x - b.x, dy = p.y - b.y;
+    if (dy > 60 && dy < 230 && Math.abs(dx) < 160) b.vx += Math.sign(dx) * 1300 * dt * (1 - Math.abs(dx) / 160);
+  }
+  const sp = Math.hypot(b.vx, b.vy);
+  if (sp > MAXV) { b.vx *= MAXV / sp; b.vy *= MAXV / sp; }
+  b.x += b.vx * dt; b.y += b.vy * dt;
+  b.spin *= 0.995;
+  const lively = b.age < BOUNCY_SECONDS;
+
+  for (const t of teeth) toothCollide(b, t);
+  for (const p of pegs) {
+    if (p.removed || p.wall) continue;
+    const bouncy = p.type === 'bouncy' && lively;
+    const vn = collide(b, p.x, p.y, p.r, bouncy ? 1.05 : REST, bouncy ? 650 : 0);
+    if (vn > 0 && !b.landed) onPegHit(p, b, vn);
+  }
+  if (!(b.ghost > 0)) for (const s of sticks) {
+    const reach = s.half + BR + SR;
+    if (Math.abs(b.x - s.x) > reach || Math.abs(b.y - s.y) > reach) continue;
+    const dx = s.x2 - s.x1, dy = s.y2 - s.y1;
+    let t = ((b.x - s.x1) * dx + (b.y - s.y1) * dy) / (dx * dx + dy * dy);
+    t = t < 0 ? 0 : t > 1 ? 1 : t;
+    const bouncy = s.kind === 'bouncy' && lively;
+    const rest = bouncy ? 1.05 : s.kind === 'guide' ? 0.15 : REST;
+    const vn = collide(b, s.x1 + dx * t, s.y1 + dy * t, SR, rest, bouncy ? 650 : 0);
+    if (vn > 0 && !b.landed) {
+      s.flash = 1;
+      bounced(b, vn);
+      if (s.kind === 'clone') { if (!cloneFrom(b, s) && vn > 70) tick(4, vn); }
+      else if (bouncy) { bouncyPay(b, s.x, s.y); sfx.boing(); }
+      else if (vn > 70) tick(4, vn);
+      if (vn > 90) ripples.push({ x: s.x, y: s.y, t: 0, color: stickColor(s.kind) });
+    }
+  }
+
+  if (b.x < L + BR) { b.x = L + BR; if (b.vx < 0) b.vx = -b.vx * 0.5; }
+  if (b.x > R - BR) { b.x = R - BR; if (b.vx > 0) b.vx = -b.vx * 0.5; }
+
+  if (b.y > DIV_TOP) {
+    if (b.lane < 0) b.lane = Math.max(0, Math.min(NSLOT - 1, Math.floor((b.x - L) / SLOT_W)));
+    const lo = L + b.lane * SLOT_W + (b.lane > 0 ? BR + 3 : BR);
+    const hi = L + (b.lane + 1) * SLOT_W - (b.lane < NSLOT - 1 ? BR + 3 : BR);
+    if (b.x < lo) { b.x = lo; if (b.vx < 0) b.vx = -b.vx * 0.4; }
+    if (b.x > hi) { b.x = hi; if (b.vx > 0) b.vx = -b.vx * 0.4; }
+    if (!b.landed && b.y > DIV_TOP + 22) land(b);
+  } else if (!b.landed) b.lane = -1;
+
+  if (!b.landed && b.y > FLOOR - BR) {
+    b.y = FLOOR - BR;
+    if (b.vy > 0) b.vy = -b.vy * 0.3;
+    b.vx *= 0.85;
+  }
+
+  // A chip that stops making progress down the board (balanced on a peg, or wedged
+  // between a peg and a wall) gets kicked; if it is still stuck, it slips through walls briefly.
+  if (b.ghost > 0) b.ghost -= dt;
+  if (!b.landed) {
+    b.still += dt;
+    if (b.still >= 0.7) {
+      if (b.y - b.chkY < 10 && b.age > 1) {
+        b.stalls = (b.stalls || 0) + 1;
+        b.vx = (Math.random() < 0.5 ? -1 : 1) * (160 + 60 * b.stalls); b.vy = -120;
+        if (b.stalls >= 2) b.ghost = 0.35;
+      }
+      b.still = 0; b.chkY = b.y;
+    }
+  }
+}
+
+function chipCollisions() {
+  for (let i = 0; i < chips.length; i++) for (let j = i + 1; j < chips.length; j++) {
+    const a = chips[i], b = chips[j];
+    if (a.faceX0 != null || b.faceX0 != null) continue;   // chips rolling off the board don't push the others
+    const dx = b.x - a.x, dy = b.y - a.y, d2 = dx * dx + dy * dy, min = BR * 2;
+    if (d2 >= min * min) continue;
+    const d = Math.sqrt(d2) || 0.01, nx = d2 ? dx / d : 1, ny = d2 ? dy / d : 0, push = (min - d) / 2;
+    a.x -= nx * push; a.y -= ny * push; b.x += nx * push; b.y += ny * push;
+    const vr = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
+    if (vr < 0) { const j2 = -(1.6) * vr / 2; a.vx -= j2 * nx; a.vy -= j2 * ny; b.vx += j2 * nx; b.vy += j2 * ny; }
+  }
+}
+
+function addScore(pts) {
+  roundScore += pts; total += pts;
+  if (!goalHit && roundScore >= goal) {
+    goalHit = true;
+    banner = { text: 'GOAL REACHED!', sub: chipsLeft > 0 ? 'Drop the rest of your chips for more' : 'Chips on the board still score', t: 0, color: C.gold };
+    sfx.goal();
+  }
+}
+
+function land(b) {
+  const s = slots[b.lane], cx = L + (b.lane + 0.5) * SLOT_W;
+  // Warp pocket: send the chip back to the top and raise the score multiplier
+  if (s.warp && s.warpUsed < WARPS_PER_LEVEL * s.warp) {
+    s.warpUsed++; roundMult += s.warp; s.flash = 1; lightPocket(s);
+    burst(b.x, b.y, C.violet, 30, 420);
+    b.x = L + BR + Math.random() * (R - L - 2 * BR); b.y = DROP_Y; b.vx = (Math.random() - 0.5) * 60; b.vy = 0;
+    b.lane = -1; b.trail = []; b.still = 0; b.chkY = b.y;
+    burst(b.x, b.y, C.violet, 20, 300);
+    popups.push({ x: cx, y: DIV_TOP - 30, text: `WARP${s.warp > 1 ? ' +' + s.warp : '!'}  ROUND x${roundMult}`, color: C.violet, size: 38, t: 0 });
+    sfx.warp();
+    return;
+  }
+  b.landed = true;
+  s.flash = 1;
+  const factor = chipFactor(b);
+  const pts = Math.round(pays(s) * factor * roundMult);
+  if (pts === 0) {
+    popups.push({ x: cx, y: DIV_TOP - 30, text: 'BUST!', color: '#ff6b7f', size: 42, t: 0 });
+    sfx.bust();
+  } else {
+    addScore(pts);
+    bestDrop = Math.max(bestDrop, pts); runBestDrop = Math.max(runBestDrop, pts);
+    const k = Math.round(factor * roundMult * 10) / 10;
+    const text = k > 1 ? `${money(pays(s))} x${k}` : '+' + money(pts);
+    const col = slotColor(s.base);
+    popups.push({ x: cx, y: DIV_TOP - 30, text, color: col, size: pts >= 10000 ? 54 : 42, t: 0 });
+    burst(cx, FLOOR - 40, col, pts >= 10000 ? 70 : 24, pts >= 10000 ? 700 : 380);
+    if (s.base >= 10000 || pts >= 20000) {
+      confetti(); shake = 0.6; sfx.big();
+      banner = { text: pts >= 40000 ? 'MEGA WIN!' : 'JACKPOT!', sub: '+' + money(pts), t: 0, color: C.gold };
+    } else sfx.land(s.base);
+  }
+  lightPocket(s);
+  if (s.multP) {
+    roundMult += 2 * s.multP;
+    popups.push({ x: cx, y: DIV_TOP - 80, text: `ROUND x${roundMult}`, color: C.gold, size: 36, t: 0 });
+    sfx.goal();
+  }
+}
+
+// ---------- Effects ----------
+function burst(x, y, color, n, speed) {
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * Math.PI * 2, v = speed * (0.3 + Math.random() * 0.7);
+    parts.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 0.6 + Math.random() * 0.5, t: 0, color, size: 2 + Math.random() * 4, g: 900 });
+  }
+}
+function confetti() {
+  const cols = [C.pink, C.teal, C.gold, '#8dff5a', '#ffffff'];
+  for (let i = 0; i < 140; i++) {
+    parts.push({ x: Math.random() * W, y: -20 - Math.random() * 200, vx: (Math.random() - 0.5) * 200, vy: 200 + Math.random() * 300,
+      life: 3 + Math.random(), t: 0, color: cols[i % cols.length], size: 5 + Math.random() * 5, g: 120, spin: Math.random() * 6 });
+  }
+}
+
+// ---------- Sound (generated, no files) ----------
+let ac = null, master = null;
+function audioOn() {
+  if (!ac) {
+    ac = new AudioContext();
+    master = ac.createGain(); master.gain.value = muted ? 0 : 0.5; master.connect(ac.destination);
+  }
+  if (ac.state === 'suspended') ac.resume();
+}
+function tone(freq, dur, type = 'sine', vol = 0.2, when = 0, slide = 0) {
+  if (!ac) return;
+  const t = ac.currentTime + when;
+  const o = ac.createOscillator(), g = ac.createGain();
+  o.type = type;
+  o.frequency.setValueAtTime(freq, t);
+  if (slide) o.frequency.exponentialRampToValueAtTime(freq * slide, t + dur);
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(vol, t + 0.006);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g); g.connect(master);
+  o.start(t); o.stop(t + dur + 0.03);
+}
+const PENTA = [0, 3, 5, 7, 10];
+const nf = n => 440 * Math.pow(2, n / 12);
+let lastBoing = 0;
+const sfx = {
+  peg(row, vn) { const i = ROWS - row; tone(nf(PENTA[i % 5] + 12 * Math.floor(i / 5) - 9), 0.14, 'triangle', Math.min(0.16, 0.04 + vn / 4000)); },
+  drop() { tone(nf(-5), 0.18, 'sine', 0.18, 0, 0.5); },
+  gold(m) { const b = Math.log2(m) * 3; [0, 4, 7, 12].forEach((s, i) => tone(nf(s + b), 0.25, 'square', 0.06, i * 0.05)); },
+  ring() { tone(nf(19), 0.2, 'sine', 0.12); tone(nf(24), 0.25, 'sine', 0.08, 0.05); },
+  boing() { if (time - lastBoing < 0.05) return; lastBoing = time; tone(nf(-7), 0.22, 'sine', 0.16, 0, 2.2); },
+  clone() { tone(nf(5), 0.22, 'sawtooth', 0.05, 0, 2); tone(nf(17), 0.22, 'sine', 0.12, 0.08); },
+  warp() { tone(nf(-12), 0.5, 'sawtooth', 0.06, 0, 4); tone(nf(12), 0.3, 'sine', 0.1, 0.25); },
+  land(v) { const n = v >= 1000 ? 7 : v >= 500 ? 3 : -2; tone(nf(n), 0.35, 'sine', 0.22); tone(nf(n + 7), 0.3, 'triangle', 0.08, 0.06); },
+  bust() { tone(nf(-24), 0.45, 'sawtooth', 0.1, 0, 0.7); },
+  big() { [0, 4, 7, 12, 16, 19, 24].forEach((s, i) => tone(nf(s), 0.35, i % 2 ? 'triangle' : 'square', 0.08, i * 0.07)); },
+  goal() { [7, 12, 16, 19].forEach((s, i) => tone(nf(s), 0.3, 'triangle', 0.12, i * 0.09)); },
+  level() { tone(nf(0), 0.2, 'triangle', 0.1); tone(nf(7), 0.25, 'triangle', 0.1, 0.1); },
+  card() { tone(nf(12), 0.12, 'square', 0.05); },
+  place() { tone(nf(-5), 0.15, 'square', 0.08); tone(nf(7), 0.3, 'triangle', 0.12, 0.08); },
+  over() { [12, 7, 4, 0].forEach((s, i) => tone(nf(s), 0.4, 'triangle', 0.12, i * 0.12)); },
+};
+
+// ---------- Upgrade flow ----------
+function offerable(u) { return !(u.id === 'bigMult' && maxMult >= 16); }
+function weightedPick(pool, n) {
+  pool = pool.slice(); const out = [];
+  while (out.length < n && pool.length) {
+    const sum = pool.reduce((a, u) => a + RARITY[u.r].weight, 0);
+    let x = Math.random() * sum, i = 0;
+    while ((x -= RARITY[pool[i].r].weight) > 0) i++;
+    out.push(pool.splice(Math.min(i, pool.length - 1), 1)[0]);
+  }
+  return out;
+}
+function pickOffers() { return weightedPick(UPGRADES.filter(offerable), 3); }
+function reroll() {
+  if (rerolls <= 0) return;
+  rerolls--;
+  const old = offers.map(u => u.id);
+  offers = weightedPick(UPGRADES.filter(u => offerable(u) && !old.includes(u.id)), 3);
+  sfx.card();
+}
+function chooseOffer(i) { takeUpgrade(offers[i]); }
+function takeUpgrade(u) {
+  if (!u) return;
+  sfx.card();
+  if (u.place) {
+    placing = { ...u, left: u.count || 1 };
+    if (!placeTargets().length) { placing = null; applyUpgrade(u, null); return; }   // nowhere left to put it
+    state = 'place'; return;
+  }
+  applyUpgrade(u, null);
+}
+function putWall(hole, kind) {
+  if (hole.stick) sticks = sticks.filter(s => s !== hole.stick);   // replacing a wall
+  sticks.push(makeStick(hole, kind));
+}
+const wallKind = id => id === 'cloneWall' || id === 'cloneStorm' ? 'clone' : id === 'bouncyWalls' ? 'bouncy' : 'guide';
+function slotEffect(id, s) {
+  const u = upgradeById[id];
+  if (u && u.bonus) s.bonus += u.bonus;
+  else if (id === 'jackpotPocket') s.jack = (s.jack || 0) + 1;
+  else if (id === 'slotBoost') s.boost++;
+  else if (id === 'doubleSlot') s.dbl++;
+  else if (id === 'warpPocket') s.warp++;
+  else if (id === 'multPocket') s.multP++;
+  s.v = slotValue(s);
+}
+let bonanzaWon = 0, bonanzaName = '';
+function applyUpgrade(u, target) {
+  lastPick = u.name;
+  if (!placing || placing.left === (placing.count || 1)) taken[u.id] = (taken[u.id] || 0) + 1;
+  if (target) switch (u.place) {
+    case 'hole':
+      if (u.id === 'guideWall' && target.stick) { sticks = sticks.filter(s => s !== target.stick); target.stick = null; }   // Wall on a wall: remove it
+      else putWall(target, wallKind(u.id));
+      break;
+    case 'peg': {
+      const type = PEG_TYPE_FOR[u.id];
+      if (type) target.base = target.type = type;
+      else { target.removed = true; target.base = target.type = 'removed'; }
+      break;
+    }
+    case 'slot': slotEffect(u.id, target); target.flash = 1; break;
+  }
+  switch (u.id) {
+    case 'extraChip': chipsPerLevel += 1; break;
+    case 'extraChips2': chipsPerLevel += 2; break;
+    case 'extraChips3': chipsPerLevel += 3; break;
+    case 'goldenChip': specials.push('golden'); break;
+    case 'chargingChip': specials.push('charging'); break;
+    case 'goldRush': goldCount += 2; break;
+    case 'bigMult': maxMult = 16; break;
+    case 'chips5': chipsPerLevel += 5; break;
+    case 'goldenStack': specials.push('golden', 'golden'); break;
+    case 'goldFever': goldCount += 4; break;
+    case 'multSurge': multBonus += 5; break;
+    case 'megaBonanza': {   // drawn when the wheel stops: see spinResult()
+      for (const sl of slots) { sl.bonus += u.amt; sl.v = slotValue(sl); sl.flash = 1; }
+      bonanzaWon = u.amt; bonanzaName = 'MEGA BONANZA!';
+      break;
+    }
+    case 'bonanza': {   // a random $10,000 to $50,000, in steps of $5,000, on every pocket
+      const amt = 10000 + 5000 * ((Math.random() * 9) | 0);
+      for (const sl of slots) { sl.bonus += amt; sl.v = slotValue(sl); sl.flash = 1; }
+      bonanzaWon = amt; bonanzaName = 'BONANZA!';
+      break;
+    }
+  }
+  if (target) { burst(target.x ?? (L + (slots.indexOf(target) + 0.5) * SLOT_W), target.y ?? FLOOR, C.gold, 30, 400); sfx.place(); }
+  if (placing && --placing.left > 0 && placeTargets().length) return;   // more to place
+  placing = null;
+  startLevel();
+  if (bonanzaWon) {
+    banner = { text: bonanzaName, sub: `+${money(bonanzaWon)} on every pocket`, t: 0, color: C.gold };
+    confetti(); sfx.big(); bonanzaWon = 0;
+  }
+  if (banner) { banner.pick = u.name; banner.t = 0; }
+}
+function removable(p) { return p.base === 'normal' && !p.removed && !sticks.some(s => s.hole.a === p || s.hole.b === p); }
+function placeTargets() {
+  if (!placing) return [];
+  if (placing.id === 'guideWall') return holes.filter(h => h.stick || linkOk(h));   // a gap to fill or a wall to remove
+  if (placing.place === 'hole') return holes.filter(linkOk);
+  if (placing.place === 'peg') {
+    if (placing.id === 'removePeg' || placing.id === 'removePegs') return playPegs.filter(removable);
+    // any peg, including one already upgraded (it gets swapped), except one of the same kind
+    return playPegs.filter(p => !p.removed && p.base !== PEG_TYPE_FOR[placing.id]);
+  }
+  return slots.map(s => Object.assign(s, { x: L + (slots.indexOf(s) + 0.5) * SLOT_W, y: (DIV_TOP + FLOOR) / 2 }));
+}
+function segDist(px, py, h) {
+  const dx = h.x2 - h.x1, dy = h.y2 - h.y1;
+  let t = ((px - h.x1) * dx + (py - h.y1) * dy) / (dx * dx + dy * dy);
+  t = t < 0.15 ? 0.15 : t > 0.85 ? 0.85 : t;   // the middle of the link, not the pegs at its ends
+  return Math.hypot(px - (h.x1 + dx * t), py - (h.y1 + dy * t));
+}
+function findTarget() {
+  if (placing && placing.place === 'hole') {
+    let bestH = null, bd = 20;
+    for (const h of placeTargets()) { const d = segDist(mx, my, h); if (d < bd) { bd = d; bestH = h; } }
+    return bestH;
+  }
+  let bestT = null, bd = placing && placing.place === 'slot' ? 70 : 30;
+  for (const t of placeTargets()) { const d = Math.hypot(t.x - mx, t.y - my); if (d < bd) { bd = d; bestT = t; } }
+  return bestT;
+}
+
+// ---------- Input ----------
+function toLogical(e) { return { x: (e.clientX * dpr - offX) / scale, y: (e.clientY * dpr - offY) / scale }; }
+// Pointer events: the mouse, and taps on a phone or tablet when the game runs as a website
+cv.addEventListener('pointermove', e => {
+  const p = toLogical(e); mx = p.x; my = p.y; aimX = clampAim(p.x);
+});
+cv.addEventListener('pointerdown', e => {
+  audioOn();
+  const p = toLogical(e); mx = p.x; my = p.y;
+  if (e.button !== 0) return;
+  aimX = clampAim(p.x);
+  refreshHover();   // a tap has no hover before it: work out what is under the finger now
+  // with a continue on offer, a stray click doesn't throw the run away: Space starts a new one
+  if (state === 'over' && canContinue() && !overContinueHover()) return;
+  primaryAction();
+});
+function clampAim(x) { return Math.max(L + BR, Math.min(R - BR, x)); }
+function primaryAction() {
+  if (state === 'title') newRun();
+  else if (state === 'wheel') wheelAction();
+  else if (state === 'over') { if (overContinueHover()) continueRun(); else if (time - overAt > 1.0) newRun(); }
+  else if (state === 'upgrade') { if (time - upgradeAt < CARD_LOCK) return; if (hoverCard >= 0) chooseOffer(hoverCard); else if (hoverReroll) reroll(); }
+  else if (state === 'place') { const t = findTarget(); if (t) applyUpgrade(placing, t); }
+  else drop();
+}
+function host(msg) {
+  if (window.chrome && chrome.webview) chrome.webview.postMessage(msg);
+  else if (msg === 'fullscreen') document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+}
+let spaceInPlay = false;
+addEventListener('keydown', e => {
+  keys[e.code] = true;
+  if (e.code === 'Space' || e.code === 'Enter') {
+    e.preventDefault();
+    // Holding Space keeps dropping, but only if the press started during play: the press that
+    // starts a new run or round must not go on to drop a chip once the key repeats
+    if (!e.repeat) spaceInPlay = state === 'play';
+    if ((!e.repeat || (spaceInPlay && state === 'play')) && state !== 'upgrade' && state !== 'place') { audioOn(); primaryAction(); }
+  } else if (state === 'upgrade' && /^Digit[123]$/.test(e.code)) { audioOn(); chooseOffer(+e.code.slice(5) - 1); }
+  else if (state === 'upgrade' && e.code === 'KeyR') { audioOn(); reroll(); }
+  else if (state === 'over' && e.code === 'KeyC') { audioOn(); continueRun(); }
+  else if (e.code === 'F11') { e.preventDefault(); host('fullscreen'); }
+  else if (e.code === 'Escape') host('exitfull');
+  else if (e.code === 'KeyM') {
+    muted = !muted; localStorage.setItem('pegdrop.muted', muted ? '1' : '0');
+    if (master) master.gain.value = muted ? 0 : 0.5;
+  } else if (e.code === 'KeyF') freePlay = !freePlay;
+});
+addEventListener('keyup', e => { keys[e.code] = false; });
+addEventListener('contextmenu', e => e.preventDefault());
+
+// ---------- Update ----------
+let acc = 0, prev = performance.now();
+const STEP = 1 / 240;
+function update(dt) {
+  time += dt;
+  if (keys.ArrowLeft || keys.KeyA) aimX = clampAim(aimX - 650 * dt);
+  if (keys.ArrowRight || keys.KeyD) aimX = clampAim(aimX + 650 * dt);
+
+  acc += dt;
+  while (acc >= STEP) {
+    for (let i = 0; i < chips.length; i++) stepChip(chips[i], STEP);
+    chipCollisions();
+    acc -= STEP;
+  }
+  for (const c of chips) {
+    c.trail.push({ x: c.x, y: c.y });
+    if (c.trail.length > 12) c.trail.shift();
+    c.rot = (c.rot || 0) + (c.spin + c.vx / 400) * dt * 6;
+    if (c.landed) { c.landT = (c.landT || 0) + dt; if (c.landT > 3) c.fade -= dt / 0.5; }   // failsafe: never sits there for good
+  }
+  chips = chips.filter(c => c.fade > 0);
+
+  // The round ends when the whole stack has been dropped and the board is clear
+  if (state === 'play' && chipsDropped > 0 && liveChips().length === 0 && chipsLeft === 0 && !freePlay) endLevel();
+
+  for (const p of pegs) p.flash = Math.max(0, p.flash - dt * 3);
+  for (const s of sticks) s.flash = Math.max(0, s.flash - dt * 3);
+  for (const s of slots) { s.flash = Math.max(0, s.flash - dt * 1.5); s.litFlash = Math.max(0, (s.litFlash || 0) - dt * 2); }
+  for (const t of teeth) t.litFlash = Math.max(0, t.litFlash - dt * 2);
+  for (const p of popups) p.t += dt;
+  popups = popups.filter(p => p.t < 1.4);
+  for (const r of ripples) r.t += dt;
+  ripples = ripples.filter(r => r.t < 0.5);
+  for (const p of parts) { p.t += dt; p.vy += p.g * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= 0.99; }
+  parts = parts.filter(p => p.t < p.life);
+  if (banner) { banner.t += dt * (banner.pick ? 0.6 : 1); if (banner.t > 2) banner = null; }
+  shake = Math.max(0, shake - dt);
+
+  if (state === 'wheel' && wheel && wheel.spinning) {
+    const k = Math.min(1, (time - wheel.start) / wheel.dur), e = 1 - Math.pow(1 - k, 4);
+    wheel.rot = wheel.from + (wheel.to - wheel.from) * e;
+    const seg = Math.floor(wheel.rot / WSEG + 0.5);
+    if (seg !== wheel.lastSeg) { wheel.lastSeg = seg; sfx.card(); }
+    if (k >= 1) { wheel.spinning = false; wheel.doneAt = time; spinResult(); }
+  }
+  refreshHover();
+}
+function refreshHover() {
+  hoverCard = state === 'upgrade' && time - upgradeAt >= CARD_LOCK ? cardAt(mx, my) : -1;
+  hoverReroll = state === 'upgrade' && Math.abs(mx - CX) < RR_W / 2 && Math.abs(my - RR_Y) < RR_H / 2;
+  hoverTarget = state === 'place' ? findTarget() : null;
+}
+
+function endLevel() {
+  lastScore = roundScore; lastGoal = goal;
+  if (roundScore >= goal) {
+    gemsEarned = lvlOf(level); addGems(gemsEarned);   // gems: the level number for every cleared round, kept between runs
+    level++;
+    if (level > bestLevel) { bestLevel = level; localStorage.setItem('pegdrop.bestLevel', String(level)); }
+    if (total > best) { best = total; localStorage.setItem('pegdrop.best2', String(best)); }
+    // after level 10, and after every Death Match round: the prize wheel instead of the cards
+    if (inDeathMatch(level)) { openWheel(); confetti(); sfx.big(); return; }
+    openUpgrades();
+    sfx.goal();
+  } else {
+    state = 'over'; overAt = time;
+    newBest = false;
+    if (total > best) { best = total; newBest = true; localStorage.setItem('pegdrop.best2', String(best)); confetti(); }
+    if (level > bestLevel) { bestLevel = level; localStorage.setItem('pegdrop.bestLevel', String(level)); }
+    sfx.over();
+  }
+}
+
+// Game Over: spend gems on a full stack of chips (with your special chips) and carry on with the same round
+const fullStack = () => Array(chipsPerLevel).fill('normal').concat(specials);
+const CONT_W = 780, CONT_H = 74, CONT_Y = 790;
+const canContinue = () => gems >= continueCost() && !inDeathMatch(level);   // no continues in the Death Match
+function overContinueHover() { return state === 'over' && canContinue() && Math.abs(mx - CX) < CONT_W / 2 && Math.abs(my - CONT_Y) < CONT_H / 2; }
+function continueRun() {
+  if (state !== 'over' || !canContinue()) return;
+  addGems(-continueCost());
+  continues++;
+  stack = fullStack(); chipsLeft = stack.length;
+  chips = []; state = 'play'; lastDrop = time;
+  banner = { text: `+${stack.length} CHIPS`, sub: `${money(goal - roundScore)} to go`, t: 0, color: C.teal };
+  sfx.level();
+}
+
+// ---------- Death Match prize wheel ----------
+// 8 wedges, wedge i centred at angle rot + i*WSEG from the pointer at the top
+const WSEG = Math.PI * 2 / WHEEL.length;
+function openWheel() {
+  rearm(); state = 'wheel';
+  wheel = { rot: Math.random() * Math.PI * 2, spinning: false, result: -1, lastSeg: 0, first: level === LAST_ROUND + 1,
+    // Jackpot Pocket is once per run (its x5 stacked without end): after that its wedge is a second Mega Bonanza
+    list: WHEEL.map(u => u.id === 'jackpotPocket' && taken.jackpotPocket ? WHEEL[0] : u) };
+}
+function wheelAction() {
+  if (!wheel) return;
+  if (wheel.result >= 0) { if (time - wheel.doneAt > 0.8) takeUpgrade(wheel.prize); return; }
+  if (wheel.spinning) return;
+  const k = (Math.random() * WHEEL.length) | 0, jitter = (Math.random() - 0.5) * WSEG * 0.7;
+  let to = -k * WSEG + jitter;
+  while (to < wheel.rot + Math.PI * 2 * 5) to += Math.PI * 2;   // at least 5 full turns
+  Object.assign(wheel, { spinning: true, start: time, dur: 5, from: wheel.rot, to, pick: k });
+}
+function spinResult() {
+  const u = { ...wheel.list[wheel.pick] };
+  if (u.id === 'megaBonanza') {   // 0.5% to 2% of this round's goal on every pocket, rounded to 2 figures
+    const raw = goalFor(level) * (0.005 + Math.random() * 0.015), mag = Math.pow(10, Math.floor(Math.log10(raw)) - 1);
+    u.amt = Math.round(raw / mag) * mag;
+    u.desc = `Every pocket pays ${money(u.amt)} more.`;
+  }
+  wheel.result = wheel.pick; wheel.prize = u;
+  confetti(); sfx.big();
+}
+
+// ---------- Drawing helpers ----------
+const FONT = '"Segoe UI", Arial, sans-serif';
+function text(str, x, y, size, color, align = 'center', weight = '700', glow = 0) {
+  ctx.font = `${weight} ${size}px ${FONT}`;
+  ctx.textAlign = align; ctx.textBaseline = 'middle';
+  if (glow) { ctx.shadowColor = color; ctx.shadowBlur = glow; }
+  ctx.fillStyle = color; ctx.fillText(str, x, y);
+  ctx.shadowBlur = 0;
+}
+function fitText(str, x, y, size, maxW, color, align = 'center', weight = '800', glow = 0) {
+  ctx.font = `${weight} ${size}px ${FONT}`;
+  while (size > 12 && ctx.measureText(str).width > maxW) { size -= 2; ctx.font = `${weight} ${size}px ${FONT}`; }
+  text(str, x, y, size, color, align, weight, glow);
+}
+function wrap(str, x, y, size, maxW, color, lineH) {
+  ctx.font = `500 ${size}px ${FONT}`;
+  const words = str.split(' '); let line = '', yy = y;
+  for (const w of words) {
+    const t = line ? line + ' ' + w : w;
+    if (ctx.measureText(t).width > maxW && line) { text(line, x, yy, size, color, 'center', '500'); line = w; yy += lineH; }
+    else line = t;
+  }
+  if (line) text(line, x, yy, size, color, 'center', '500');
+}
+function rrect(x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
+}
+function box(x, y, w, h, title, titleColor) {
+  rrect(x, y, w, h, 18);
+  const g = ctx.createLinearGradient(0, y, 0, y + h);
+  g.addColorStop(0, '#0c2a3a'); g.addColorStop(1, '#06141f');
+  ctx.fillStyle = g; ctx.fill();
+  ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(255,197,61,0.75)'; ctx.stroke();
+  rrect(x + 5, y + 5, w - 10, h - 10, 14); ctx.lineWidth = 1.5; ctx.strokeStyle = 'rgba(46,230,214,0.35)'; ctx.stroke();
+  if (title) fitText(title, x + w / 2, y + 28, 22, w - 24, titleColor || C.teal, 'center', '800');
+}
+
+// ---------- Cabinet ----------
+const CAB = { l: L - 50, r: R + 50, t: 64, b: 1062 };
+const flareX = x => CX + (x - CX) * FLARE;
+function cabinetPath(pad) {
+  const l = CAB.l - pad, r = CAB.r + pad, t = CAB.t - pad, b = CAB.b + Math.min(pad, 14);
+  const bl = flareX(L) - 40 - pad, br = flareX(R) + 40 + pad;
+  ctx.beginPath();
+  ctx.moveTo(l, t + 46); ctx.quadraticCurveTo(l, t, l + 46, t);
+  ctx.lineTo(r - 46, t); ctx.quadraticCurveTo(r, t, r, t + 46);
+  ctx.lineTo(r, FLOOR); ctx.lineTo(br, b); ctx.lineTo(bl, b); ctx.lineTo(l, FLOOR); ctx.closePath();
+}
+const bulbs = (() => {
+  const pad = 13, l = CAB.l - pad, r = CAB.r + pad, t = CAB.t - pad;
+  const pts = [[l, FLOOR], [l, t + 30], [l + 30, t], [r - 30, t], [r, t + 30], [r, FLOOR]];
+  const out = [];
+  for (let i = 0; i < pts.length - 1; i++) {
+    const [x1, y1] = pts[i], [x2, y2] = pts[i + 1], len = Math.hypot(x2 - x1, y2 - y1), n = Math.max(1, Math.round(len / 38));
+    for (let k = 0; k < n; k++) out.push([x1 + (x2 - x1) * k / n, y1 + (y2 - y1) * k / n]);
+  }
+  return out;
+})();
+
+const stars = Array.from({ length: 70 }, () => ({ x: Math.random() * W, y: Math.random() * H, s: Math.random() * 2 + 0.5, p: Math.random() * 6 }));
+function drawBackground() {
+  const g = ctx.createRadialGradient(CX, H * 0.45, 100, CX, H / 2, W * 0.75);
+  g.addColorStop(0, '#0d3346'); g.addColorStop(0.55, '#071d2b'); g.addColorStop(1, '#030b12');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  ctx.strokeStyle = 'rgba(46,230,214,0.05)'; ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  for (let k = -H; k < W + H; k += 90) { ctx.moveTo(k, 0); ctx.lineTo(k + H, H); ctx.moveTo(k, H); ctx.lineTo(k + H, 0); }
+  ctx.stroke();
+  for (const s of stars) {
+    ctx.globalAlpha = 0.2 + 0.2 * Math.sin(time * 1.5 + s.p);
+    ctx.fillStyle = '#ffffff'; ctx.fillRect(s.x, s.y, s.s, s.s);
+  }
+  ctx.globalAlpha = 1;
+}
+
+function drawCabinet() {
+  cabinetPath(28);
+  const g = ctx.createLinearGradient(CAB.l, 0, CAB.r, 0);
+  g.addColorStop(0, C.bezelB); g.addColorStop(0.5, C.bezelA); g.addColorStop(1, C.bezelB);
+  ctx.fillStyle = g; ctx.shadowColor = 'rgba(46,230,214,0.5)'; ctx.shadowBlur = 40; ctx.fill(); ctx.shadowBlur = 0;
+  ctx.lineWidth = 4; ctx.strokeStyle = C.gold; ctx.stroke();
+  const step = Math.floor(time * 7);
+  bulbs.forEach(([x, y], i) => {
+    const on = (i + step) % 3 === 0;
+    ctx.fillStyle = on ? '#fff2c2' : 'rgba(255,197,61,0.35)';
+    if (on) { ctx.shadowColor = C.gold; ctx.shadowBlur = 14; }
+    ctx.beginPath(); ctx.arc(x, y, on ? 5.5 : 4.5, 0, Math.PI * 2); ctx.fill();
+    ctx.shadowBlur = 0;
+  });
+  cabinetPath(0);
+  const ig = ctx.createRadialGradient(CX, 480, 60, CX, 520, 760);
+  ig.addColorStop(0, '#0f3550'); ig.addColorStop(1, '#040d17');
+  ctx.fillStyle = ig; ctx.fill();
+  ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(46,230,214,0.6)'; ctx.stroke();
+  ctx.strokeStyle = 'rgba(46,230,214,0.7)'; ctx.lineWidth = 4; ctx.shadowColor = C.teal; ctx.shadowBlur = 12;
+  ctx.beginPath();
+  for (const wx of [L, R]) {   // the zigzag side walls
+    ctx.moveTo(wx, BOARD_TOP + 96);
+    for (const t of teeth) if (t.wx === wx) { ctx.lineTo(wx, t.y0); ctx.lineTo(t.ax, t.y); ctx.lineTo(wx, t.y1); }
+    ctx.lineTo(wx, FLOOR);
+  }
+  ctx.stroke();
+  ctx.shadowBlur = 0;
+  rrect(CX - 230, 12, 460, 78, 22);
+  ctx.fillStyle = '#071722'; ctx.fill(); ctx.lineWidth = 4; ctx.strokeStyle = C.gold; ctx.stroke();
+  text('PEG DROP', CX, 52, 50, C.gold, 'center', '900', 22);
+  ctx.strokeStyle = 'rgba(255,197,61,0.45)'; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.moveTo(L, DROP_Y - 26); ctx.lineTo(R, DROP_Y - 26); ctx.stroke();
+}
+
+function drawBanner() {
+  let msg = '', col = C.teal;
+  if (state === 'play' && dropReady()) {
+    const next = freePlay ? 'normal' : stack[0];
+    msg = freePlay ? 'CLICK TO DROP  (FREE PLAY)' : next === 'golden' ? 'CLICK TO DROP YOUR GOLDEN CHIP' : next === 'charging' ? 'CLICK TO DROP YOUR CHARGING CHIP' : 'CLICK TO DROP  ·  KEEP CLICKING FOR MORE';
+  } else if (state === 'play' && goalHit) {
+    msg = 'GOAL REACHED!  LET THE CHIPS FINISH'; col = C.gold;
+  } else if (state === 'place' && placing) {
+    const nm = placing.name.toUpperCase();
+    msg = placing.id === 'guideWall' ? 'WALL: POINT BETWEEN TWO PEGS TO ADD ONE, OR AT A WALL TO REMOVE IT'
+      : placing.place === 'hole' ? `${nm}: POINT BETWEEN TWO PEGS, OR AT A WALL TO SWAP IT`
+      : placing.id.startsWith('removePeg') ? 'CLICK A PEG TO REMOVE IT'
+      : placing.place === 'peg' ? `CLICK A PEG FOR YOUR ${nm}` : `CLICK A POCKET FOR YOUR ${nm}`;
+    if (placing.count) msg += `  (${placing.left} LEFT)`;
+    col = C.gold;
+  }
+  if (!msg) return;
+  ctx.globalAlpha = 0.75 + 0.25 * Math.sin(time * 4);
+  fitText(msg, CX, 122, 34, R - L - 40, col, 'center', '900', 18);
+  ctx.globalAlpha = 1;
+}
+
+// Above a pocket: only what its price doesn't already show (warps left, multiplier bonus).
+// Bonuses, boosts and doubles are already counted in the price, so they get no label.
+function slotTags(s) {
+  const tags = [];
+  if (s.multP) tags.push('+' + (2 * s.multP) + ' MULT');
+  if (s.warp) tags.push(`WARP ${Math.max(0, WARPS_PER_LEVEL * s.warp - s.warpUsed)}`);
+  return tags;
+}
+function drawSlots() {
+  for (let i = 0; i < NSLOT; i++) {
+    const s = slots[i];
+    const x0 = L + i * SLOT_W, x1 = x0 + SLOT_W, col = slotColor(s.base);
+    const gr = ctx.createLinearGradient(0, DIV_TOP, 0, FLOOR);
+    gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(1, col);
+    ctx.globalAlpha = 0.25 + s.flash * 0.6 + (s.base >= 10000 ? 0.12 * (1 + Math.sin(time * 3)) : 0);
+    ctx.fillStyle = gr; ctx.fillRect(x0 + 2, DIV_TOP, SLOT_W - 4, FLOOR - DIV_TOP);
+    ctx.globalAlpha = 1;
+    if (s.warp) {   // swirling portal
+      const cx = (x0 + x1) / 2, cy = (DIV_TOP + FLOOR) / 2 + 6;
+      for (let k = 0; k < 3; k++) {
+        ctx.strokeStyle = `rgba(176,125,255,${0.8 - k * 0.22})`; ctx.lineWidth = 3;
+        const sp = (3 + k) * (1 + 0.6 * (s.warp - 1));
+        ctx.beginPath(); ctx.ellipse(cx, cy, 40 - k * 11, 18 - k * 5, 0, time * sp + k, time * sp + k + 4.5); ctx.stroke();
+      }
+      if (s.warp > 1) {   // stacked: badge
+        ctx.save(); ctx.shadowColor = C.violet; ctx.shadowBlur = 14;
+        ctx.fillStyle = '#2a1850'; ctx.beginPath(); ctx.arc(cx + 34, cy - 22, 17, 0, Math.PI * 2); ctx.fill();
+        ctx.shadowBlur = 0; ctx.strokeStyle = 'rgba(176,125,255,0.95)'; ctx.lineWidth = 2; ctx.stroke(); ctx.restore();
+        fitText('x' + s.warp, cx + 34, cy - 22, 18, 30, '#e7d8ff', 'center', '900', 10);
+      }
+    }
+    const b0 = flareX(x0), b1 = flareX(x1);
+    ctx.beginPath(); ctx.moveTo(x0, FLOOR); ctx.lineTo(x1, FLOOR); ctx.lineTo(b1, FLOOR3D); ctx.lineTo(b0, FLOOR3D); ctx.closePath();
+    const fg = ctx.createLinearGradient(0, FLOOR, 0, FLOOR3D);
+    fg.addColorStop(0, col); fg.addColorStop(1, shade(col, 0.35));
+    ctx.fillStyle = fg; ctx.globalAlpha = 0.85; ctx.fill(); ctx.globalAlpha = 1;
+    if (s.flash > 0 || s.base >= 10000) { ctx.shadowColor = col; ctx.shadowBlur = 20 + 30 * s.flash; ctx.fill(); ctx.shadowBlur = 0; }
+    ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.lineWidth = 2; ctx.stroke();
+    const mt = (x0 + x1) / 2, mb = (b0 + b1) / 2, skew = (mb - mt) / (FLOOR3D - FLOOR), my2 = (FLOOR + FLOOR3D) / 2;
+    ctx.save();
+    ctx.translate(mt + skew * (my2 - FLOOR), my2);
+    ctx.transform(1, 0, skew, 1, 0, 0);
+    ctx.scale(1, 1.25);
+    fitText(money(pays(s)), 0, 0, 34, SLOT_W - 10, s.v === 0 ? '#ffd6dd' : '#06121f', 'center', '900');
+    ctx.restore();
+    const tags = slotTags(s);
+    if (tags.length) fitText(tags.join(' '), mt, FLOOR - 16, 18, SLOT_W - 8, C.gold, 'center', '900', 8);
+  }
+  ctx.strokeStyle = 'rgba(230,245,255,0.8)'; ctx.lineWidth = 5; ctx.lineCap = 'round';
+  ctx.beginPath();
+  for (let i = 1; i < NSLOT; i++) { const x = L + i * SLOT_W; ctx.moveTo(x, DIV_TOP); ctx.lineTo(x, FLOOR); }
+  ctx.moveTo(L, FLOOR); ctx.lineTo(R, FLOOR);
+  ctx.stroke(); ctx.lineCap = 'butt';
+  // the pocket lights: a triangle at the top of each pocket, lit once a chip has landed there this round
+  for (let i = 0; i < NSLOT; i++) {
+    const s = slots[i], tx = L + (i + 0.5) * SLOT_W, ty = DIV_TOP + 12, on = s.lit && state === 'play';
+    ctx.beginPath(); ctx.moveTo(tx - 17, ty); ctx.lineTo(tx + 17, ty); ctx.lineTo(tx, ty + 22); ctx.closePath();
+    if (on) {
+      ctx.fillStyle = C.gold; ctx.shadowColor = C.gold; ctx.shadowBlur = 18 + 14 * (s.litFlash || 0); ctx.fill(); ctx.shadowBlur = 0;
+      ctx.lineWidth = 2; ctx.strokeStyle = '#fff6d0'; ctx.stroke();
+    } else {
+      ctx.lineJoin = 'round'; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(255,197,61,0.55)'; ctx.stroke(); ctx.lineJoin = 'miter';
+    }
+  }
+}
+
+function starPath(x, y, r1, r2, n = 5) {
+  ctx.beginPath();
+  for (let i = 0; i < n * 2; i++) {
+    const a = -Math.PI / 2 + i * Math.PI / n, r = i % 2 ? r2 : r1;
+    ctx.lineTo(x + Math.cos(a) * r, y + Math.sin(a) * r);
+  }
+  ctx.closePath();
+}
+function glowDot(x, y, r, color, blur) {
+  ctx.shadowColor = color; ctx.shadowBlur = blur;
+  ctx.fillStyle = color; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+  ctx.shadowBlur = 0;
+}
+function drawPeg(p) {
+  const x = p.x, y = p.y, f = p.flash || 0;
+  if (p.removed || p.type === 'removed') {
+    ctx.strokeStyle = 'rgba(255,255,255,0.12)'; ctx.lineWidth = 1.5; ctx.setLineDash([3, 4]);
+    ctx.beginPath(); ctx.arc(x, y, p.r, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
+    return;
+  }
+  switch (p.type) {
+    case 'gold':
+      glowDot(x, y, p.r + 3, C.gold, 14 + 10 * (0.6 + 0.4 * Math.sin(time * 5 + x)));
+      ctx.fillStyle = '#fff6c8'; ctx.beginPath(); ctx.arc(x - 2, y - 2, 3, 0, Math.PI * 2); ctx.fill();
+      if (p.base === 'gold') { ctx.strokeStyle = '#fff6c8'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, p.r + 7, 0, Math.PI * 2); ctx.stroke(); }
+      break;
+    case 'pink':
+      ctx.globalAlpha = p.used ? 0.35 : 1;
+      glowDot(x, y, p.r + 3 + f * 3, C.pink, p.used ? 0 : 16 + 8 * Math.sin(time * 6 + y));
+      ctx.fillStyle = '#ffe0f1'; ctx.beginPath(); ctx.arc(x - 2, y - 2, 3, 0, Math.PI * 2); ctx.fill();
+      ctx.globalAlpha = 1;
+      break;
+    case 'ring':
+      ctx.shadowColor = C.ring; ctx.shadowBlur = 12;
+      ctx.strokeStyle = C.ring; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.arc(x, y, p.r + 4, 0, Math.PI * 2); ctx.stroke();
+      ctx.fillStyle = C.ring; ctx.beginPath(); ctx.arc(x, y, 3.5, 0, Math.PI * 2); ctx.fill();
+      ctx.shadowBlur = 0;
+      break;
+    case 'bouncy':
+      glowDot(x, y, p.r + 3 + f * 4, C.violet, 14 + 16 * f);
+      ctx.strokeStyle = 'rgba(176,125,255,0.6)'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(x, y, p.r + 8 + 3 * Math.sin(time * 8), 0, Math.PI * 2); ctx.stroke();
+      break;
+    case 'magnet': {
+      glowDot(x, y, p.r + 3, C.green, 14);
+      const ph = (time * 0.8) % 1;
+      for (let k = 0; k < 2; k++) {
+        const q = (ph + k / 2) % 1;
+        ctx.strokeStyle = `rgba(93,255,143,${0.5 * (1 - q)})`; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(x, y, p.r + 6 + q * 30, Math.PI * 1.05, Math.PI * 1.95); ctx.stroke();
+      }
+      break;
+    }
+    case 'midas':
+      ctx.shadowColor = C.gold; ctx.shadowBlur = 20;
+      ctx.fillStyle = C.midas; starPath(x, y, p.r + 6, p.r - 1); ctx.fill();
+      ctx.shadowBlur = 0;
+      ctx.save(); ctx.translate(x, y); ctx.rotate(time * 1.5);
+      ctx.strokeStyle = 'rgba(255,241,168,0.5)'; ctx.lineWidth = 1.5; ctx.setLineDash([4, 5]);
+      ctx.beginPath(); ctx.arc(0, 0, p.r + 10, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
+      ctx.restore();
+      break;
+    default: {
+      // a plain peg in a doubled row changes colour: orange at x2, red at x4, blue from x8 up
+      const m = state === 'play' ? (rowMult[p.row] || 1) : 1;
+      const rc = m >= 8 ? '#4fa3ff' : m >= 4 ? '#ff3b5c' : m >= 2 ? '#ff8a3d' : null;
+      if (rc && f === 0) { glowDot(x, y, p.r + 1, rc, 12); break; }
+      if (f > 0) { ctx.shadowColor = rc || C.gold; ctx.shadowBlur = 22 * f; }
+      ctx.fillStyle = f > 0 ? `rgb(${210 + 45 * f},${225 + 5 * f},${240 - 120 * f})` : '#cfe4f2';
+      ctx.beginPath(); ctx.arc(x, y, p.r + f * 2.5, 0, Math.PI * 2); ctx.fill();
+      ctx.shadowBlur = 0;
+    }
+  }
+}
+function drawStick(s, alpha = 1) {
+  const col = stickColor(s.kind);
+  const spent = s.kind === 'clone' && s.used;
+  ctx.globalAlpha = alpha * (spent ? 0.35 : 1);
+  ctx.lineCap = 'round';
+  ctx.shadowColor = col; ctx.shadowBlur = (s.kind !== 'guide' && !spent ? 16 : 8) + 14 * (s.flash || 0);
+  ctx.strokeStyle = col; ctx.lineWidth = SR * 2 + (s.kind === 'bouncy' ? 4 : 2);
+  ctx.beginPath(); ctx.moveTo(s.x1, s.y1); ctx.lineTo(s.x2, s.y2); ctx.stroke();
+  ctx.shadowBlur = 0;
+  ctx.strokeStyle = 'rgba(255,255,255,0.7)'; ctx.lineWidth = 2;
+  if (s.kind === 'bouncy') ctx.setLineDash([6, 5]);
+  ctx.beginPath(); ctx.moveTo(s.x1, s.y1); ctx.lineTo(s.x2, s.y2); ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.lineCap = 'butt'; ctx.globalAlpha = 1;
+}
+
+// The teeth on the side walls, and their lights: an outlined triangle on the side panel next to each
+// tooth, pointing into the board (user's reference, 2026-12-08), gold and glowing once lit.
+// A row whose pegs are doubled shows its multiplier in both of its teeth.
+function drawTeeth() {
+  const play = state === 'play';
+  // side panels between the cabinet and the zigzag walls
+  ctx.fillStyle = 'rgba(46,230,214,0.07)';
+  for (const wx of [L, R]) ctx.fillRect(wx < CX ? CAB.l : wx, BOARD_TOP + 96, 50, FLOOR - BOARD_TOP - 96);
+  for (const t of teeth) {
+    ctx.beginPath(); ctx.moveTo(t.wx, t.y0); ctx.lineTo(t.ax, t.y); ctx.lineTo(t.wx, t.y1); ctx.closePath();
+    ctx.fillStyle = 'rgba(10,30,44,0.95)'; ctx.fill();
+    ctx.beginPath(); ctx.moveTo(t.wx, t.y0); ctx.lineTo(t.ax, t.y); ctx.lineTo(t.wx, t.y1);   // the wall's edge
+    ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(46,230,214,0.8)'; ctx.stroke();
+    // the light: on the panel beside the tooth, pointing in
+    const on = play && t.lit, bx = t.wx + t.side * 36, tip = t.wx + t.side * 12;
+    ctx.beginPath(); ctx.moveTo(bx, t.y - 17); ctx.lineTo(tip, t.y); ctx.lineTo(bx, t.y + 17); ctx.closePath();
+    ctx.lineJoin = 'round';
+    if (on) {
+      ctx.fillStyle = C.gold; ctx.shadowColor = C.gold; ctx.shadowBlur = 20 + 14 * t.litFlash; ctx.fill(); ctx.shadowBlur = 0;
+      ctx.lineWidth = 2; ctx.strokeStyle = '#fff6d0'; ctx.stroke();
+    } else {
+      ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(255,197,61,0.55)'; ctx.stroke();
+    }
+    ctx.lineJoin = 'miter';
+    const m = play ? rowMult[t.row] : 1;
+    if (m > 1) fitText('x' + m, t.wx - t.side * 12, t.y, 15, 24, C.gold, 'center', '900');
+  }
+}
+function drawBoard() {
+  drawSlots();
+  drawTeeth();
+  for (const p of pegs) if (!p.wall) drawPeg(p);
+  for (const s of sticks) drawStick(s, state === 'place' && hoverTarget && hoverTarget.stick === s ? 0.2 : 1);
+  for (const r of ripples) {
+    ctx.globalAlpha = 1 - r.t / 0.5;
+    ctx.strokeStyle = r.color; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(r.x, r.y, 10 + r.t * 60, 0, Math.PI * 2); ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+}
+
+function shade(hex, k = 0.45) {
+  const n = parseInt(hex.slice(1), 16);
+  return `rgb(${(n >> 16) * k | 0},${((n >> 8) & 255) * k | 0},${(n & 255) * k | 0})`;
+}
+// label: text in the middle of the chip (a multiplier, a star, a charge)
+function lite(hex, k) {   // mix a color toward white by k (0..1)
+  const n = parseInt(hex.slice(1), 16), m = c => Math.round(c + (255 - c) * k);
+  return `rgb(${m(n >> 16)},${m((n >> 8) & 255)},${m(n & 255)})`;
+}
+// A polished steel ball (user's reference: a chrome pinball). No glow: the shine is drawn inside the ball.
+// Special chips get the same polish, tinted with their color.
+function drawChip(x, y, color, label, alpha = 1, rot = 0, r = BR, golden = false) {
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.clip();
+  // the room reflected in the ball: light sky, dark horizon just below the middle, light floor
+  const lg = ctx.createLinearGradient(0, y - r, 0, y + r);
+  lg.addColorStop(0, lite(color, 0.5)); lg.addColorStop(0.36, color);
+  lg.addColorStop(0.5, shade(color, 0.22)); lg.addColorStop(0.6, shade(color, 0.4));
+  lg.addColorStop(0.82, lite(color, 0.35)); lg.addColorStop(1, shade(color, 0.55));
+  ctx.fillStyle = lg; ctx.fillRect(x - r, y - r, 2 * r, 2 * r);
+  // round it: darker toward the edge
+  const eg = ctx.createRadialGradient(x - r * 0.15, y - r * 0.2, r * 0.25, x, y, r);
+  eg.addColorStop(0, 'rgba(0,0,0,0)'); eg.addColorStop(0.75, 'rgba(0,0,0,0.12)'); eg.addColorStop(1, 'rgba(0,0,0,0.6)');
+  ctx.fillStyle = eg; ctx.fillRect(x - r, y - r, 2 * r, 2 * r);
+  // the bright window shine, top left
+  const hx = x - r * 0.33, hy = y - r * 0.4, hg = ctx.createRadialGradient(hx, hy, 0, hx, hy, r * 0.5);
+  hg.addColorStop(0, 'rgba(255,255,255,1)'); hg.addColorStop(0.35, 'rgba(255,255,255,0.75)'); hg.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = hg; ctx.fillRect(x - r, y - r, 2 * r, 2 * r);
+  ctx.restore();
+  ctx.globalAlpha = alpha;
+  ctx.strokeStyle = shade(color, 0.3); ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.arc(x, y, r - 0.75, 0, Math.PI * 2); ctx.stroke();
+  if (label) {   // white with a dark outline, readable over the dark band
+    let size = r * 0.9; ctx.font = `900 ${size}px ${FONT}`;
+    while (size > 10 && ctx.measureText(label).width > r * 1.7) { size -= 2; ctx.font = `900 ${size}px ${FONT}`; }
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.lineJoin = 'round'; ctx.lineWidth = Math.max(3, size * 0.22); ctx.strokeStyle = 'rgba(6,18,31,0.9)';
+    ctx.strokeText(label, x, y + 1); ctx.fillStyle = '#ffffff'; ctx.fillText(label, x, y + 1);
+  }
+  ctx.globalAlpha = 1;
+}
+function chipLabel(c) {
+  const k = Math.round(c.mult * (c.golden ? 3 : 1) * c.charge * 10) / 10;
+  if (c.charging) return String(c.charge.toFixed(1));
+  if (k > 1) return 'x' + k;
+  return c.golden ? '★' : '';
+}
+function kindColor(kind, i) { return kind === 'golden' ? C.gold : kind === 'charging' ? C.violet : CHIP_COLORS[i % CHIP_COLORS.length]; }
+function kindLabel(kind) { return kind === 'golden' ? '★' : kind === 'charging' ? '1.0' : ''; }
+
+function drawChips() {
+  for (const c of chips) {
+    drawChip(c.x, c.y, c.color, chipLabel(c), Math.max(0, Math.min(1, c.fade)), c.rot || 0, BR, c.golden);
+  }
+  if (state === 'play' || state === 'place') drawDropper();
+}
+// The dropper: a glass tube that slides along the rail at the top of the board
+function drawDropper() {
+  const x = aimX, top = DROP_Y - 34, bot = DROP_Y + 26, hw = BR + 7;
+  const ready = dropReady(), loaded = canDrop();
+  if (loaded) {
+    const kind = freePlay ? 'normal' : stack[0];
+    const col = kindColor(kind, chipNo);
+    ctx.strokeStyle = col; ctx.globalAlpha = 0.35; ctx.setLineDash([4, 10]); ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(x, bot + 2); ctx.lineTo(x, PEG_TOP - 14); ctx.stroke(); ctx.setLineDash([]);
+    ctx.globalAlpha = 1;
+    drawChip(x, DROP_Y, col, kindLabel(kind), 1, time, BR, kind === 'golden');
+  } else if (ready) {   // the next chip sliding down into the tube
+    const k = Math.min(1, (time - lastDrop) / DROP_GAP), kind = stack[0] || 'normal';
+    drawChip(x, top + (DROP_Y - top) * k, kindColor(kind, chipNo), kindLabel(kind), 0.4 + 0.6 * k, time, BR, kind === 'golden');
+  }
+  // carriage on the rail
+  rrect(x - hw - 8, top - 10, (hw + 8) * 2, 14, 7);
+  ctx.fillStyle = ready ? C.gold : 'rgba(255,197,61,0.4)'; ctx.fill();
+  // glass tube
+  rrect(x - hw, top, hw * 2, bot - top, 10);
+  ctx.fillStyle = 'rgba(160,235,255,0.08)'; ctx.fill();
+  ctx.lineWidth = 3; ctx.strokeStyle = ready ? 'rgba(190,245,255,0.75)' : 'rgba(190,245,255,0.3)'; ctx.stroke();
+  ctx.fillStyle = 'rgba(255,255,255,0.22)'; ctx.fillRect(x - hw + 5, top + 6, 4, bot - top - 12);
+  // mouth
+  ctx.strokeStyle = ready ? C.teal : 'rgba(46,230,214,0.35)'; ctx.lineWidth = 4;
+  ctx.beginPath(); ctx.moveTo(x - hw - 4, bot); ctx.lineTo(x + hw + 4, bot); ctx.stroke();
+}
+
+const PEG_TYPE_FOR = { bouncyPegs: 'bouncy', magnet: 'magnet', midasPeg: 'midas', midasTrio: 'midas', clonePeg: 'pink', goldPeg: 'gold', ringPeg: 'ring' };
+function drawPlacement() {
+  if (state !== 'place' || !placing) return;
+  const pulse = 0.5 + 0.5 * Math.sin(time * 5);
+  ctx.strokeStyle = `rgba(255,197,61,${0.25 + 0.3 * pulse})`; ctx.lineWidth = 2;
+  for (const t of placeTargets()) {
+    if (placing.place === 'slot') { rrect(t.x - SLOT_W / 2 + 6, DIV_TOP + 4, SLOT_W - 12, FLOOR - DIV_TOP - 8, 10); ctx.stroke(); }
+    else if (placing.place === 'peg') { ctx.beginPath(); ctx.arc(t.x, t.y, 14, 0, Math.PI * 2); ctx.stroke(); }
+  }
+  const t = hoverTarget;
+  if (!t) return;
+  if (placing.id === 'guideWall' && t.stick) {
+    ctx.strokeStyle = '#ff6b7f'; ctx.lineWidth = 5;
+    ctx.beginPath(); ctx.moveTo(t.x - 14, t.y - 14); ctx.lineTo(t.x + 14, t.y + 14); ctx.moveTo(t.x + 14, t.y - 14); ctx.lineTo(t.x - 14, t.y + 14); ctx.stroke();
+    text('REMOVE', t.x, t.y - 40, 22, '#ff6b7f', 'center', '900', 10);
+  } else if (placing.place === 'hole') {
+    const kind = wallKind(placing.id);
+    drawStick({ kind, x1: t.x1, y1: t.y1, x2: t.x2, y2: t.y2, used: false, flash: 0.5 }, 0.85);
+    ctx.strokeStyle = C.gold; ctx.lineWidth = 2;
+    for (const [ex, ey] of [[t.x1, t.y1], [t.x2, t.y2]]) { ctx.beginPath(); ctx.arc(ex, ey, 14, 0, Math.PI * 2); ctx.stroke(); }
+    if (t.stick) text('SWAP', t.x, t.y - 36, 22, C.gold, 'center', '900', 10);
+  } else if (placing.place === 'peg') {
+    const type = PEG_TYPE_FOR[placing.id];
+    if (type) drawPeg({ ...t, type, base: type, used: false, flash: 0.6 });
+    if (type && t.base !== 'normal') text('SWAP', t.x, t.y - 36, 22, C.gold, 'center', '900', 10);
+    else {   // removing
+      ctx.strokeStyle = '#ff6b7f'; ctx.lineWidth = 4;
+      ctx.beginPath(); ctx.moveTo(t.x - 12, t.y - 12); ctx.lineTo(t.x + 12, t.y + 12); ctx.moveTo(t.x + 12, t.y - 12); ctx.lineTo(t.x - 12, t.y + 12); ctx.stroke();
+    }
+    ctx.strokeStyle = C.gold; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(t.x, t.y, 22, 0, Math.PI * 2); ctx.stroke();
+  } else {
+    rrect(t.x - SLOT_W / 2 + 4, DIV_TOP + 2, SLOT_W - 8, FLOOR - DIV_TOP - 4, 10);
+    ctx.fillStyle = 'rgba(255,197,61,0.25)'; ctx.fill(); ctx.strokeStyle = C.gold; ctx.lineWidth = 3; ctx.stroke();
+    const after = { ...t }; slotEffect(placing.id, after);
+    const label = placing.id === 'warpPocket' ? (t.warp ? `WARP ${5 * t.warp} → ${5 * (t.warp + 1)} A ROUND · +${t.warp + 1} EACH` : 'NEW WARP: 5 A ROUND') : placing.id === 'multPocket' ? '+2 MULTIPLIER' : money(t.v) + '  →  ' + money(after.v);
+    text(label, t.x, DIV_TOP - 24, 30, C.gold, 'center', '900', 14);
+  }
+}
+
+function drawFx() {
+  for (const p of parts) {
+    ctx.globalAlpha = Math.max(0, 1 - p.t / p.life);
+    ctx.fillStyle = p.color;
+    if (p.spin) {
+      ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.t * p.spin);
+      ctx.fillRect(-p.size / 2, -p.size / 4, p.size, p.size / 2); ctx.restore();
+    } else { ctx.beginPath(); ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2); ctx.fill(); }
+  }
+  ctx.globalAlpha = 1;
+  for (const p of popups) {
+    ctx.globalAlpha = Math.max(0, 1 - Math.max(0, p.t - 0.7) / 0.7);
+    text(p.text, p.x, p.y - p.t * 60, p.size, p.color, 'center', '900', 18);
+  }
+  ctx.globalAlpha = 1;
+  if (banner && state === 'play') {
+    const t = banner.t, a = Math.min(1, t * 4) * Math.min(1, (2 - t) * 3), s = 1 + 0.15 * Math.max(0, 1 - t * 4);
+    ctx.globalAlpha = Math.max(0, a);
+    ctx.save(); ctx.translate(CX, 470); ctx.scale(s, s);
+    const top = banner.pick ? -126 : -80;
+    rrect(-330, top, 660, 80 - top, 30); ctx.fillStyle = 'rgba(4,13,23,0.85)'; ctx.fill();
+    ctx.lineWidth = 4; ctx.strokeStyle = banner.color; ctx.stroke();
+    if (banner.pick) fitText(`YOU PICKED: ${banner.pick.toUpperCase()}`, 0, -90, 32, 610, C.pink, 'center', '900', 12);
+    text(banner.text, 0, -18, 64, banner.color, 'center', '900', 24);
+    fitText(banner.sub, 0, 44, 32, 620, '#ffffff', 'center', '700');
+    ctx.restore(); ctx.globalAlpha = 1;
+  }
+}
+
+// ---------- HUD ----------
+const TX = 180, TUBE_T = 110, TUBE_B = 560, TUBE_SHOW = 9;
+function drawLeft() {
+  ctx.strokeStyle = 'rgba(180,240,255,0.25)'; ctx.lineWidth = 26; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(TX, TUBE_T + 10); ctx.quadraticCurveTo(TX, 40, CAB.l - 30, 40); ctx.stroke();
+  ctx.lineCap = 'butt';
+  rrect(TX - 38, TUBE_T, 76, TUBE_B - TUBE_T, 38);
+  ctx.fillStyle = 'rgba(120,220,255,0.07)'; ctx.fill();
+  ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(180,240,255,0.45)'; ctx.stroke();
+  // the chip stack: the next chip at the top of the tube, specials at the bottom
+  const list = state === 'play' ? stack : Array(chipsPerLevel).fill('normal').concat(specials);   // between levels: the stack you'll get
+  const shown = list.slice(0, TUBE_SHOW), n = list.length;
+  shown.forEach((kind, j) => {
+    const y = TUBE_B - 30 - (shown.length - 1 - j) * 48;
+    drawChip(TX, y, kindColor(kind, chipNo + j), kindLabel(kind), 1, j * 0.7, 20, kind === 'golden');
+  });
+  ctx.fillStyle = 'rgba(255,255,255,0.18)'; ctx.fillRect(TX - 24, TUBE_T + 30, 8, TUBE_B - TUBE_T - 60);
+  box(90, 580, 180, 110, null);
+  text(freePlay ? '∞' : String(n), 180, 622, 54, '#ffffff', 'center', '900', 14);
+  text(n > TUBE_SHOW ? `CHIPS (${n - TUBE_SHOW} more)` : 'CHIPS', 180, 668, n > TUBE_SHOW ? 17 : 22, C.teal, 'center', '800');
+  drawKey();
+}
+
+// Key to the pieces: only what is on the board now
+function drawKey() {
+  const rows = [];
+  const has = t => playPegs.some(p => p.type === t);
+  const hasW = k => sticks.some(s => s.kind === k);
+  if (has('gold')) rows.push(['gold', 'x2 the chip']);
+  if (has('pink')) rows.push(['pink', 'clones the chip']);
+  if (hasW('clone')) rows.push(['w:clone', 'clones the chip']);
+  if (has('ring')) rows.push(['ring', '+' + money(RING_PTS)]);
+  if (has('bouncy')) rows.push(['bouncy', 'flings, 5x points']);
+  if (hasW('bouncy')) rows.push(['w:bouncy', 'flings, 5x points']);
+  if (has('magnet')) rows.push(['magnet', 'pulls chips']);
+  if (has('midas')) rows.push(['midas', 'turns chips gold']);
+  if (hasW('guide')) rows.push(['w:guide', 'guides chips']);
+  const h = 60 + rows.length * 30;
+  box(30, 1052 - h, 270, h, 'ON THE BOARD', C.gold);
+  rows.forEach(([k, label], i) => {
+    const y = 1052 - h + 64 + i * 30;
+    if (k.startsWith('w:')) drawStick(demoStick(70, y, -0.5, k.slice(2), 20));
+    else drawPeg({ x: 70, y, r: PR, type: k, base: k, flash: 0, used: false });
+    text(label, 105, y, 21, 'rgba(255,255,255,0.85)', 'left', '600');
+  });
+}
+
+function drawRight() {
+  const x = 1640, w = 250;
+  const lv = state === 'title' ? 1 : level;
+  const showGoal = state === 'play' ? goal : state === 'title' ? goalFor(lv) : goalNow(lv);
+  box(x, 100, w, 190, `${lvlName(lv)} GOAL`, C.gold);
+  fitText(money(showGoal), x + w / 2, 170, 52, w - 30, '#ffffff', 'center', '900', 14);
+  const prog = state === 'play' && goal ? Math.min(1, roundScore / goal) : 0;
+  rrect(x + 22, 222, w - 44, 26, 13); ctx.fillStyle = 'rgba(255,255,255,0.08)'; ctx.fill();
+  if (prog > 0) {
+    rrect(x + 22, 222, Math.max(26, (w - 44) * prog), 26, 13);
+    ctx.fillStyle = state === 'play' && goalHit ? C.gold : C.teal; ctx.shadowColor = ctx.fillStyle; ctx.shadowBlur = 12; ctx.fill(); ctx.shadowBlur = 0;
+  }
+  const hit = state === 'play' && goalHit;
+  text(hit ? 'REACHED!' : Math.round(prog * 100) + '%', x + w / 2, 268, 20, hit ? C.gold : 'rgba(255,255,255,0.7)', 'center', '800');
+
+  box(x, 310, w, 130, 'CASH', C.teal);
+  fitText(money(state === 'play' ? roundScore : 0), x + w / 2, 390, 50, w - 30, '#ffffff', 'center', '900', 14);
+
+  box(x, 460, w, 150, 'ROUND MULTIPLIER', C.gold);
+  const rm = state === 'play' ? roundMult : lvlOf(lv) + multBonus;
+  text('x' + rm, x + w / 2, 532, 58, rm > 1 ? C.gold : '#ffffff', 'center', '900', rm > 1 ? 20 : 0);
+  const live = liveChips(), cm = live.length ? Math.max(...live.map(c => Math.round(c.mult * (c.golden ? 3 : 1) * c.charge * 10) / 10)) : 1;
+  text(litMult > 1 && state === 'play' ? `chip x${cm}  ·  pockets x${litMult}` : `chip x${cm}`, x + w / 2, 584, 20, cm > 1 || (litMult > 1 && state === 'play') ? C.gold : 'rgba(255,255,255,0.55)', 'center', '700');
+
+  box(x, 630, w, 130, 'RUN TOTAL', C.teal);
+  fitText(money(total), x + w / 2, 692, 40, w - 30, '#ffffff', 'center', '900');
+  fitText(`best ${money(best)}  ·  ◆ ${gems} gems`, x + w / 2, 735, 20, w - 24, 'rgba(255,255,255,0.7)', 'center', '600');
+
+  box(x, 780, w, 245, 'UPGRADES', C.pink);
+  const list = Object.entries(taken);
+  if (!list.length) text('none yet', x + w / 2, 880, 22, 'rgba(255,255,255,0.45)', 'center', '600');
+  const y0 = lastPick && list.length ? 866 : 834, max = lastPick && list.length ? 6 : 7;
+  if (lastPick && list.length) {
+    fitText(`Last pick: ${lastPick}`, x + w / 2, 832, 19, w - 30, C.gold, 'center', '800');
+    ctx.fillStyle = 'rgba(255,197,61,0.3)'; ctx.fillRect(x + 22, 848, w - 44, 2);
+  }
+  list.slice(0, max).forEach(([id, n], i) => {
+    fitText(upgradeById[id].name, x + 22, y0 + i * 26, 18, w - 80, 'rgba(255,255,255,0.85)', 'left', '600');
+    text('x' + n, x + w - 22, y0 + i * 26, 18, C.gold, 'right', '800');
+  });
+  if (list.length > max) text(`and ${list.length - max} more`, x + w / 2, 1012, 16, 'rgba(255,255,255,0.5)', 'center', '600');
+  text(`F11 full screen · M sound${muted ? ' (off)' : ''} · F free play`, x + w / 2, 1048, 16, 'rgba(255,255,255,0.45)', 'center', '600');
+}
+
+// ---------- Upgrade cards ----------
+const CARD_W = 330, CARD_H = 460, CARD_GAP = 40, CARD_Y = 280;
+const RR_W = 380, RR_H = 64, RR_Y = CARD_Y + CARD_H + 62;
+function cardX(i) { return CX - (3 * CARD_W + 2 * CARD_GAP) / 2 + i * (CARD_W + CARD_GAP); }
+function cardAt(x, y) {
+  for (let i = 0; i < offers.length; i++) if (x >= cardX(i) && x <= cardX(i) + CARD_W && y >= CARD_Y && y <= CARD_Y + CARD_H) return i;
+  return -1;
+}
+function drawIcon(u, x, y) {
+  const id = u.id;
+  ctx.save();
+  const scaleAt = k => { ctx.translate(x, y); ctx.scale(k, k); ctx.translate(-x, -y); };
+  if (id.startsWith('extraChip')) {
+    const n = id === 'extraChip' ? 1 : +id.slice(-1);
+    for (let k = 0; k < n; k++) drawChip(x - 14 + k * 4, y + 22 - k * 22, CHIP_COLORS[k % CHIP_COLORS.length], '', 1, k, 22);
+    text('+' + n, x + 46, y - 20, 38, C.gold, 'center', '900', 12);
+  } else if (id === 'goldenChip') {
+    drawChip(x, y, C.gold, '★', 1, time, 34, true);
+  } else if (id === 'chargingChip') {
+    drawChip(x, y, C.violet, '1.5', 1, time, 34);
+    text('⚡', x + 40, y - 30, 30, C.gold, 'center', '900', 10);
+  } else if (PEG_TYPE_FOR[id]) {
+    if (id === 'bouncyPegs') { scaleAt(2.4); drawPeg({ x: x - 12, y, r: PR, type: 'bouncy', base: 'x', flash: 0 }); drawPeg({ x: x + 12, y: y - 6, r: PR, type: 'bouncy', base: 'x', flash: 0 }); }
+    else { scaleAt(3); drawPeg({ x, y, r: PR, type: PEG_TYPE_FOR[id], base: id === 'goldPeg' ? 'gold' : 'x', flash: 0, used: false }); }
+  } else if (id === 'removePeg' || id === 'removePegs') {
+    const n = id === 'removePeg' ? 1 : 3;
+    for (let k = 0; k < n; k++) {
+      const px = x + (k - (n - 1) / 2) * 34, py = y + (k % 2 ? -10 : 8);
+      ctx.fillStyle = '#cfe4f2'; ctx.beginPath(); ctx.arc(px, py, 10, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#ff6b7f'; ctx.lineWidth = 4;
+      ctx.beginPath(); ctx.moveTo(px - 13, py - 13); ctx.lineTo(px + 13, py + 13); ctx.moveTo(px + 13, py - 13); ctx.lineTo(px - 13, py + 13); ctx.stroke();
+    }
+  } else if (u.place === 'hole') {
+    const kind = id === 'cloneWall' ? 'clone' : id === 'bouncyWalls' ? 'bouncy' : 'guide';
+    const n = u.count || 1;
+    scaleAt(1.6);
+    if (id === 'guideWall') {   // add one, or take one away
+      drawStick(demoStick(x - 18, y, -0.9, 'guide', 18));
+      ctx.globalAlpha = 0.45; drawStick(demoStick(x + 18, y, -0.9, 'clone', 18)); ctx.globalAlpha = 1;
+      const rx = x + 18;
+      ctx.strokeStyle = '#ff6b7f'; ctx.lineWidth = 4;
+      ctx.beginPath(); ctx.moveTo(rx - 11, y - 11); ctx.lineTo(rx + 11, y + 11); ctx.moveTo(rx + 11, y - 11); ctx.lineTo(rx - 11, y + 11); ctx.stroke();
+    } else for (let k = 0; k < n; k++) drawStick(demoStick(x + (k - (n - 1) / 2) * 22, y, -0.9, kind, n > 1 ? 16 : 24));
+    if (kind === 'clone') { drawChip(x - 22, y + 10, C.teal, '', 0.9, 0, 8); drawChip(x + 22, y - 10, C.teal, '', 0.9, 0, 8); }
+  } else if (u.place === 'slot') {
+    rrect(x - 52, y - 34, 104, 76, 12);
+    ctx.fillStyle = id === 'warpPocket' ? '#2a1850' : slotColor(u.bonus ? 0 : id === 'multPocket' ? 10000 : 500); ctx.fill();
+    if (id === 'warpPocket') {
+      for (let k = 0; k < 3; k++) { ctx.strokeStyle = `rgba(176,125,255,${0.9 - k * 0.25})`; ctx.lineWidth = 3; ctx.beginPath(); ctx.ellipse(x, y + 4, 38 - k * 11, 16 - k * 4, 0, time * 3 + k, time * 3 + k + 4.5); ctx.stroke(); }
+    } else {
+      const label = u.bonus ? '+$' + u.bonus / 1000 + 'K' : id === 'slotBoost' ? 'x1.5' : id === 'doubleSlot' ? 'x2' : '+2x';
+      fitText(label, x, y + 4, 38, 92, id === 'multPocket' ? '#06121f' : '#ffffff', 'center', '900', 10);
+    }
+  } else if (id === 'goldRush') {
+    [[-34, 14], [0, -16], [34, 14]].forEach(([dx, dy]) => drawPeg({ x: x + dx, y: y + dy, r: 11, type: 'gold', base: 'x', flash: 0 }));
+  } else if (id === 'bonanza') {
+    for (let k = 0; k < 5; k++) { rrect(x - 62 + k * 25, y + 4, 22, 34, 5); ctx.fillStyle = slotColor([100, 1000, 10000, 1000, 100][k]); ctx.fill(); }
+    text('+$$$', x, y - 22, 44, C.gold, 'center', '900', 16);
+  } else if (id === 'bigMult') {
+    text('x16', x, y, 64, C.gold, 'center', '900', 22);
+  }
+  ctx.restore();
+}
+function drawCards() {
+  ctx.fillStyle = 'rgba(3,10,18,0.8)'; ctx.fillRect(0, 0, W, H);
+  fitText(`${lvlName(level - 1)} CLEARED!`, CX, 140, 72, W - 200, C.gold, 'center', '900', 28);
+  fitText(`${money(lastScore)} against ${money(lastGoal)}  ·  +${gemsEarned} gems (◆ ${gems})  ·  Next: level ${lvlOf(level)} round ${rndOf(level)}, goal ${money(goalFor(level))}, points x${lvlOf(level)}`, CX, 212, 28, W - 120, '#ffffff', 'center', '600');
+  const locked = time - upgradeAt < CARD_LOCK;
+  ctx.globalAlpha = locked ? 0.45 + 0.5 * (time - upgradeAt) / CARD_LOCK : 1;
+  offers.forEach((u, i) => {
+    const rar = RARITY[u.r];
+    const x = cardX(i), hov = i === hoverCard, y = CARD_Y + (hov ? -12 : 0);
+    rrect(x, y, CARD_W, CARD_H, 26);
+    const g = ctx.createLinearGradient(0, y, 0, y + CARD_H);
+    g.addColorStop(0, rar.bg); g.addColorStop(1, '#071722');
+    ctx.fillStyle = g; ctx.fill();
+    ctx.lineWidth = hov ? 6 : 4; ctx.strokeStyle = hov ? '#ffffff' : rar.color;
+    ctx.shadowColor = rar.color; ctx.shadowBlur = hov ? 34 : u.r >= 3 ? 14 + 6 * u.r : 0;
+    ctx.stroke(); ctx.shadowBlur = 0;
+    text(rar.stars, x + CARD_W / 2, y + 28, 26, rar.color, 'center', '900', 10);
+    text(rar.name, x + CARD_W / 2, y + 54, 16, rar.color, 'center', '800');
+    ctx.beginPath(); ctx.arc(x + CARD_W / 2, y + 148, 72, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(46,230,214,0.08)'; ctx.fill(); ctx.strokeStyle = 'rgba(255,197,61,0.5)'; ctx.lineWidth = 2; ctx.stroke();
+    drawIcon(u, x + CARD_W / 2, y + 148);
+    fitText(u.name, x + CARD_W / 2, y + 260, 36, CARD_W - 30, '#ffffff', 'center', '900');
+    wrap(u.desc, x + CARD_W / 2, y + 305, 22, CARD_W - 44, 'rgba(255,255,255,0.82)', 29);
+    const how = u.place ? (u.count ? `you place ${u.count}` : 'you place it') : 'added now';
+    text(how, x + CARD_W / 2, y + CARD_H - 50, 20, u.place ? C.gold : C.teal, 'center', '800');
+    text(`press ${i + 1}`, x + CARD_W / 2, y + CARD_H - 22, 18, 'rgba(255,255,255,0.45)', 'center', '600');
+  });
+  ctx.globalAlpha = 1;
+  const on = rerolls > 0;
+  rrect(CX - RR_W / 2, RR_Y - RR_H / 2, RR_W, RR_H, RR_H / 2);
+  ctx.fillStyle = on ? (hoverReroll ? '#145a6b' : '#0c3442') : 'rgba(255,255,255,0.05)'; ctx.fill();
+  ctx.lineWidth = 3; ctx.strokeStyle = on ? (hoverReroll ? C.gold : C.teal) : 'rgba(255,255,255,0.15)'; ctx.stroke();
+  text(on ? '↻  NEW CARDS  (press R)' : 'no new cards left', CX, RR_Y + 1, 26, on ? '#ffffff' : 'rgba(255,255,255,0.35)', 'center', '800');
+  text('★ common   ★★ rare   ★★★ very rare   ★★★★ ultra rare   ★★★★★ legendary', CX, RR_Y + 64, 20, 'rgba(255,255,255,0.5)', 'center', '600');
+}
+
+// ---------- Death Match wheel ----------
+const WHEEL_COLORS = ['#ff8a3d', '#7a2bd6', C.pink, '#0f8f86', '#d9a400', '#b0206a', '#ff8a3d', '#3d4fd6'];
+function drawWheel() {
+  ctx.fillStyle = 'rgba(3,10,18,0.86)'; ctx.fillRect(0, 0, W, H);
+  const wx = CX, wy = 585, r = 300, first = wheel.first;
+  text('DEATH MATCH', CX, 100, 96, C.pink, 'center', '900', 34);
+  fitText(first ? `All 10 levels cleared!  Spin for a legendary prize. Each round, beat your last round by half again. No continues.`
+                : `${lvlName(level - 1)} cleared with ${money(lastScore)}  ·  next goal ${money(goalNow(level))} (beat your last round by half again)  ·  spin for a prize`,
+    CX, 180, 30, W - 160, '#ffffff', 'center', '600');
+  // wheel
+  ctx.save(); ctx.translate(wx, wy);
+  ctx.shadowColor = '#ff8a3d'; ctx.shadowBlur = 40;
+  ctx.beginPath(); ctx.arc(0, 0, r + 16, 0, Math.PI * 2); ctx.fillStyle = '#2a1206'; ctx.fill();
+  ctx.shadowBlur = 0;
+  for (let i = 0; i < WHEEL.length; i++) {
+    const c = wheel.rot + i * WSEG - Math.PI / 2, won = wheel.result === i;
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, r, c - WSEG / 2, c + WSEG / 2); ctx.closePath();
+    ctx.fillStyle = WHEEL_COLORS[i]; ctx.fill();
+    if (won) { ctx.globalAlpha = 0.35 + 0.25 * Math.sin(time * 8); ctx.fillStyle = '#ffffff'; ctx.fill(); ctx.globalAlpha = 1; }
+    ctx.lineWidth = 4; ctx.strokeStyle = '#ffe2b0'; ctx.stroke();
+    // labels on the left half are turned round so they never read upside down
+    const flip = Math.cos(c) < 0, lx = flip ? -r * 0.6 : r * 0.6;
+    ctx.save(); ctx.rotate(flip ? c + Math.PI : c);
+    const [a, b] = wheel.list[i].wheel.split('|');
+    fitText(a, lx, -16, 30, r * 0.62, '#ffffff', 'center', '900', 6);
+    fitText(b, lx, 18, 30, r * 0.62, '#ffffff', 'center', '900', 6);
+    ctx.restore();
+  }
+  // studs round the rim
+  for (let i = 0; i < WHEEL.length * 2; i++) {
+    const a = wheel.rot + i * WSEG / 2 - Math.PI / 2 + WSEG / 2;
+    ctx.beginPath(); ctx.arc(Math.cos(a) * (r + 8), Math.sin(a) * (r + 8), 6, 0, Math.PI * 2); ctx.fillStyle = C.gold; ctx.fill();
+  }
+  ctx.beginPath(); ctx.arc(0, 0, 62, 0, Math.PI * 2); ctx.fillStyle = '#071722'; ctx.fill();
+  ctx.lineWidth = 5; ctx.strokeStyle = C.gold; ctx.stroke();
+  text('★★★★★', 0, -12, 18, '#ff8a3d', 'center', '900', 8);
+  text('LEGENDARY', 0, 16, 15, '#ff8a3d', 'center', '800');
+  ctx.restore();
+  // pointer at the top
+  ctx.beginPath(); ctx.moveTo(wx - 30, wy - r - 50); ctx.lineTo(wx + 30, wy - r - 50); ctx.lineTo(wx, wy - r + 14); ctx.closePath();
+  ctx.fillStyle = '#ffffff'; ctx.shadowColor = C.gold; ctx.shadowBlur = 20; ctx.fill(); ctx.shadowBlur = 0;
+  ctx.lineWidth = 4; ctx.strokeStyle = C.gold; ctx.stroke();
+  // prize, or the prompt
+  if (wheel.result >= 0) {
+    const u = wheel.prize;
+    rrect(CX - 520, 915, 1040, 140, 26); ctx.fillStyle = '#4a2108'; ctx.fill();
+    ctx.lineWidth = 4; ctx.strokeStyle = '#ff8a3d'; ctx.shadowColor = '#ff8a3d'; ctx.shadowBlur = 24; ctx.stroke(); ctx.shadowBlur = 0;
+    fitText(`YOU WON: ${u.name.toUpperCase()}`, CX, 952, 44, 980, C.gold, 'center', '900', 16);
+    fitText(u.desc, CX, 996, 26, 980, '#ffffff', 'center', '600');
+    if (time - wheel.doneAt > 0.8 && Math.sin(time * 4) > -0.3)
+      text(u.place ? 'Click or press Space to place it' : 'Click or press Space to claim it and play', CX, 1033, 22, '#ff8a3d', 'center', '800');
+  } else if (!wheel.spinning && Math.sin(time * 4) > -0.3) {
+    text('Click or press Space to spin', CX, 965, 46, C.gold, 'center', '800', 20);
+  }
+}
+
+// ---------- Screens ----------
+function overlay() { ctx.fillStyle = 'rgba(3,10,18,0.8)'; ctx.fillRect(0, 0, W, H); }
+function drawScreens() {
+  if (state === 'title') {
+    overlay();
+    const bob = Math.sin(time * 2) * 8;
+    text('PEG', CX, 260 + bob, 180, C.teal, 'center', '900', 40);
+    text('DROP', CX, 430 + bob, 180, C.gold, 'center', '900', 40);
+    text('Drop chips, clone them on pink, double them on gold.', CX, 570, 38, '#ffffff', 'center', '600');
+    text('Score on every bounce, beat each round\'s goal, then pick an upgrade and build your board.', CX, 620, 30, 'rgba(255,255,255,0.75)', 'center', '500');
+    if (Math.sin(time * 4) > -0.3) text('Click or press Space to play', CX, 730, 44, C.gold, 'center', '800', 20);
+    text('Aim with the mouse or arrow keys  ·  click or Space drops a chip, keep clicking for more', CX, 810, 26, 'rgba(255,255,255,0.6)', 'center', '500');
+    if (best > 0 || gems > 0) text(`Best run: ${money(best)}  ·  ${'reached ' + lvlName(Math.max(1, bestLevel)).toLowerCase()}  ·  ◆ ${gems} gems`, CX, 870, 28, 'rgba(255,255,255,0.7)', 'center', '600');
+  } else if (state === 'over') {
+    overlay();
+    const dm = inDeathMatch(level);
+    text(dm ? 'DEATH MATCH OVER' : 'GAME OVER', CX, 230, dm ? 96 : 110, C.pink, 'center', '900', 30);
+    fitText(`${dm ? `Death Match round ${level - LAST_ROUND} (survived ${level - LAST_ROUND - 1})` : `Level ${lvlOf(level)}, round ${rndOf(level)}`}: ${money(lastScore)} of ${money(lastGoal)}`, CX, 345, 40, W - 160, 'rgba(255,255,255,0.8)', 'center', '600');
+    text(money(total), CX, 470, 140, '#ffffff', 'center', '900', 30);
+    text('run total', CX, 555, 30, 'rgba(255,255,255,0.6)', 'center', '600');
+    text(`Best single drop: ${money(runBestDrop)}`, CX, 620, 34, C.teal, 'center', '700');
+    if (newBest) text('NEW RECORD!', CX, 695, 60, C.gold, 'center', '900', 26);
+    else text('Best run: ' + money(best), CX, 695, 38, 'rgba(255,255,255,0.7)', 'center', '600');
+    const cost = continueCost(), can = canContinue(), hov = overContinueHover();
+    rrect(CX - CONT_W / 2, CONT_Y - CONT_H / 2, CONT_W, CONT_H, CONT_H / 2);
+    ctx.fillStyle = can ? (hov ? '#145a6b' : '#0c3442') : 'rgba(255,255,255,0.05)'; ctx.fill();
+    ctx.lineWidth = 3; ctx.strokeStyle = can ? (hov ? C.gold : C.teal) : 'rgba(255,255,255,0.15)'; ctx.stroke();
+    fitText(can ? `CONTINUE: FULL STACK (${fullStack().length} CHIPS) FOR ◆ ${cost} GEMS  (press C)` : dm ? 'No continues in the Death Match' : `A full stack costs ◆ ${cost} gems  ·  you have ${gems}`,
+      CX, CONT_Y + 1, can ? 28 : 24, CONT_W - 50, can ? '#ffffff' : 'rgba(255,255,255,0.4)', 'center', '800');
+    if (time - overAt > 1.0 && Math.sin(time * 4) > -0.3) text(can ? 'or press Space to start a new run' : 'Click or press Space to play again', CX, 885, can ? 30 : 42, C.gold, 'center', '800', 20);
+  } else if (state === 'upgrade') drawCards();
+  else if (state === 'wheel') drawWheel();
+}
+
+let frameErrs = 0;
+function frame(now) {
+  requestAnimationFrame(frame);   // first, so one bad frame can never stop the game
+  try { drawFrame(now); }
+  catch (e) {
+    if (frameErrs++ < 5) console.error(e);
+    ctx.globalAlpha = 1; ctx.shadowBlur = 0;
+  }
+}
+function drawFrame(now) {
+  const dt = Math.min(0.05, (now - prev) / 1000); prev = now;
+  update(dt);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.fillStyle = '#030b12'; ctx.fillRect(0, 0, cv.width, cv.height);
+  ctx.setTransform(scale, 0, 0, scale, offX, offY);
+  drawBackground();
+  if (shake > 0) { const k = shake * 14; ctx.translate((Math.random() - 0.5) * k, (Math.random() - 0.5) * k); }
+  drawCabinet();
+  drawBanner();
+  drawBoard();
+  drawPlacement();
+  drawChips();
+  drawFx();
+  ctx.setTransform(scale, 0, 0, scale, offX, offY);
+  drawLeft();
+  drawRight();
+  drawScreens();
+}
+slots = makeSlots();
+requestAnimationFrame(frame);

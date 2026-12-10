@@ -1,0 +1,14 @@
+# Render Blueprint for Peg Drop: a static site (just the files in web/), so it never sleeps.
+# In the Render dashboard: New > Blueprint, pick this repo. Every push to main redeploys it.
+services:
+  - type: web
+    name: pegdrop
+    runtime: static
+    buildCommand: echo "nothing to build"
+    staticPublishPath: ./web
+    autoDeploy: true
+    headers:
+      # always check for a newer game.js, so players get updates straight away
+      - path: /*
+        name: Cache-Control
+        value: no-cache
