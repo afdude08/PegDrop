@@ -3,13 +3,23 @@
 
 const W = 1920, H = 1080;
 const cv = document.getElementById('c');
-const ctx = cv.getContext('2d');
+const mainCtx = cv.getContext('2d');
+let ctx = mainCtx;   // swapped briefly while the still layers are drawn (see buildLayers)
 let scale = 1, offX = 0, offY = 0, dpr = 1;
+
+// Phones and tablets (a touch screen): a lighter way of drawing, so the game runs smoothly
+// (user found it sluggish on a phone, 2026-12-10). Blurred glows are switched off, and the
+// canvas is never sharper than a 1080p screen. The PC look is unchanged.
+const LITE = matchMedia('(pointer: coarse)').matches;
+if (LITE) Object.defineProperty(mainCtx, 'shadowBlur', { get: () => 0, set: () => {} });
+const portrait = () => LITE && innerHeight > innerWidth;   // an upright phone: ask to turn it sideways
 
 function resize() {
   dpr = window.devicePixelRatio || 1;
+  if (LITE) dpr = Math.min(dpr, 2, Math.sqrt(W * H / (innerWidth * innerHeight)));
   cv.width = Math.round(innerWidth * dpr);
   cv.height = Math.round(innerHeight * dpr);
+  dpr = cv.width / innerWidth;
   scale = Math.min(cv.width / W, cv.height / H);
   offX = (cv.width - W * scale) / 2;
   offY = (cv.height - H * scale) / 2;
@@ -194,7 +204,7 @@ let level = 1, goal = 0, roundScore = 0, total = 0, chipsLeft = 0, chipsPerLevel
 let stack = [], specials = [], roundMult = 1, lastScore = 0, lastGoal = 0;
 let goldCount = GOLD_START, rerolls = 0, hoverReroll = false, maxMult = 8, goalHit = false, bestDrop = 0, runBestDrop = 0;
 let slots = [], taken = {}, offers = [], placing = null, hoverCard = -1, hoverTarget = null;
-let chips = [], popups = [], parts = [], ripples = [], banner = null, shake = 0;
+let chips = [], popups = [], parts = [], ripples = [], banner = null;
 let chipNo = 0, overAt = 0, time = 0, newBest = false, freePlay = false, chipsDropped = 0, lastDrop = -9, continues = 0, gemsEarned = 0;
 let gems = +(localStorage.getItem('pegdrop.gems') || 0);
 let multBonus = 0, wheel = null;   // Multiplier Surge; the Death Match wheel
@@ -601,7 +611,7 @@ function land(b) {
     popups.push({ x: cx, y: DIV_TOP - 30, text, color: col, size: pts >= 10000 ? 54 : 42, t: 0 });
     burst(cx, FLOOR - 40, col, pts >= 10000 ? 70 : 24, pts >= 10000 ? 700 : 380);
     if (s.base >= 10000 || pts >= 20000) {
-      confetti(); shake = 0.6; sfx.big();
+      confetti(); sfx.big();   // (no screen shake: the user had it removed, 2026-12-10)
       banner = { text: pts >= 40000 ? 'MEGA WIN!' : 'JACKPOT!', sub: '+' + money(pts), t: 0, color: C.gold };
     } else sfx.land(s.base);
   }
@@ -803,14 +813,25 @@ function toLogical(e) { return { x: (e.clientX * dpr - offX) / scale, y: (e.clie
 cv.addEventListener('pointermove', e => {
   const p = toLogical(e); mx = p.x; my = p.y; aimX = clampAim(p.x);
 });
+// On a phone, the first tap goes full screen and locks it sideways (Android allows this; iPhones
+// don't, and the turn-sideways screen covers them).
+function phoneFullscreen() {
+  if (!LITE || document.fullscreenElement || !document.documentElement.requestFullscreen) return;
+  document.documentElement.requestFullscreen({ navigationUI: 'hide' })
+    .then(() => screen.orientation && screen.orientation.lock && screen.orientation.lock('landscape'))
+    .catch(() => {});
+}
 cv.addEventListener('pointerdown', e => {
+  phoneFullscreen();
+  if (portrait()) return;
   audioOn();
   const p = toLogical(e); mx = p.x; my = p.y;
   if (e.button !== 0) return;
   aimX = clampAim(p.x);
   refreshHover();   // a tap has no hover before it: work out what is under the finger now
   // with a continue on offer, a stray click doesn't throw the run away: Space starts a new one
-  if (state === 'over' && canContinue() && !overContinueHover()) return;
+  // (on a phone there is no Space key: a tap away from the continue button starts a new run after 2 s)
+  if (state === 'over' && canContinue() && !overContinueHover() && !(LITE && time - overAt > 2)) return;
   primaryAction();
 });
 function clampAim(x) { return Math.max(L + BR, Math.min(R - BR, x)); }
@@ -884,7 +905,6 @@ function update(dt) {
   for (const p of parts) { p.t += dt; p.vy += p.g * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= 0.99; }
   parts = parts.filter(p => p.t < p.life);
   if (banner) { banner.t += dt * (banner.pick ? 0.6 : 1); if (banner.t > 2) banner = null; }
-  shake = Math.max(0, shake - dt);
 
   if (state === 'wheel' && wheel && wheel.spinning) {
     const k = Math.min(1, (time - wheel.start) / wheel.dur), e = 1 - Math.pow(1 - k, 4);
@@ -967,7 +987,16 @@ function spinResult() {
 
 // ---------- Drawing helpers ----------
 const FONT = '"Segoe UI", Arial, sans-serif';
+// On a touch screen there is no mouse or keyboard: say "tap", and drop the key hints
+const TOUCH_WORDS = [
+  [/Click or press Space to /g, 'Tap to '], [/ \(press [0-9A-Z]\)/g, ''],
+  ['or press Space to start a new run', 'or tap anywhere else for a new run'],
+  ['Aim with the mouse or arrow keys  ·  click or Space drops a chip, keep clicking for more', 'Tap where you want a chip to drop  ·  keep tapping for more'],
+  [/CLICKING/g, 'TAPPING'], [/CLICK/g, 'TAP'],
+];
+function touchWords(str) { for (const [a, b] of TOUCH_WORDS) str = str.replace(a, b); return str; }
 function text(str, x, y, size, color, align = 'center', weight = '700', glow = 0) {
+  if (LITE) str = touchWords(String(str));
   ctx.font = `${weight} ${size}px ${FONT}`;
   ctx.textAlign = align; ctx.textBaseline = 'middle';
   if (glow) { ctx.shadowColor = color; ctx.shadowBlur = glow; }
@@ -1035,7 +1064,10 @@ function drawBackground() {
   ctx.beginPath();
   for (let k = -H; k < W + H; k += 90) { ctx.moveTo(k, 0); ctx.lineTo(k + H, H); ctx.moveTo(k, H); ctx.lineTo(k + H, 0); }
   ctx.stroke();
+}
+function drawStars() {   // only the ones outside the cabinet show
   for (const s of stars) {
+    if (s.x > CAB.l - 50 && s.x < CAB.r + 50) continue;
     ctx.globalAlpha = 0.2 + 0.2 * Math.sin(time * 1.5 + s.p);
     ctx.fillStyle = '#ffffff'; ctx.fillRect(s.x, s.y, s.s, s.s);
   }
@@ -1048,14 +1080,6 @@ function drawCabinet() {
   g.addColorStop(0, C.bezelB); g.addColorStop(0.5, C.bezelA); g.addColorStop(1, C.bezelB);
   ctx.fillStyle = g; ctx.shadowColor = 'rgba(46,230,214,0.5)'; ctx.shadowBlur = 40; ctx.fill(); ctx.shadowBlur = 0;
   ctx.lineWidth = 4; ctx.strokeStyle = C.gold; ctx.stroke();
-  const step = Math.floor(time * 7);
-  bulbs.forEach(([x, y], i) => {
-    const on = (i + step) % 3 === 0;
-    ctx.fillStyle = on ? '#fff2c2' : 'rgba(255,197,61,0.35)';
-    if (on) { ctx.shadowColor = C.gold; ctx.shadowBlur = 14; }
-    ctx.beginPath(); ctx.arc(x, y, on ? 5.5 : 4.5, 0, Math.PI * 2); ctx.fill();
-    ctx.shadowBlur = 0;
-  });
   cabinetPath(0);
   const ig = ctx.createRadialGradient(CX, 480, 60, CX, 520, 760);
   ig.addColorStop(0, '#0f3550'); ig.addColorStop(1, '#040d17');
@@ -1075,6 +1099,36 @@ function drawCabinet() {
   text('PEG DROP', CX, 52, 50, C.gold, 'center', '900', 22);
   ctx.strokeStyle = 'rgba(255,197,61,0.45)'; ctx.lineWidth = 3;
   ctx.beginPath(); ctx.moveTo(L, DROP_Y - 26); ctx.lineTo(R, DROP_Y - 26); ctx.stroke();
+}
+
+function drawBulbs() {   // the chasing lights around the cabinet
+  const step = Math.floor(time * 7);
+  bulbs.forEach(([x, y], i) => {
+    const on = (i + step) % 3 === 0;
+    ctx.fillStyle = on ? '#fff2c2' : 'rgba(255,197,61,0.35)';
+    if (on) { ctx.shadowColor = C.gold; ctx.shadowBlur = 14; }
+    ctx.beginPath(); ctx.arc(x, y, on ? 5.5 : 4.5, 0, Math.PI * 2); ctx.fill();
+    ctx.shadowBlur = 0;
+  });
+}
+
+// The background and the cabinet never change, and redrawing their big glows every frame was most of
+// the cost of a frame (about 48 of 57 ms, measured 2026-12-10). They are drawn once into two layers,
+// remade when the window size changes, and copied in each frame.
+let layers = null;
+function buildLayers() {
+  const mk = () => { const c = document.createElement('canvas'); c.width = cv.width; c.height = cv.height; return c; };
+  const bg = mk(), cab = mk();
+  try {
+    ctx = bg.getContext('2d');
+    ctx.fillStyle = '#030b12'; ctx.fillRect(0, 0, bg.width, bg.height);
+    ctx.setTransform(scale, 0, 0, scale, offX, offY); drawBackground();
+    ctx = cab.getContext('2d');
+    ctx.setTransform(scale, 0, 0, scale, offX, offY); drawCabinet();
+  } finally { ctx = mainCtx; }
+  const both = mk(), bc = both.getContext('2d');   // the two together: one copy per frame
+  bc.drawImage(bg, 0, 0); bc.drawImage(cab, 0, 0);
+  layers = { both, w: cv.width, h: cv.height };
 }
 
 function drawBanner() {
@@ -1538,7 +1592,7 @@ function drawRight() {
     text('x' + n, x + w - 22, y0 + i * 26, 18, C.gold, 'right', '800');
   });
   if (list.length > max) text(`and ${list.length - max} more`, x + w / 2, 1012, 16, 'rgba(255,255,255,0.5)', 'center', '600');
-  text(`F11 full screen · M sound${muted ? ' (off)' : ''} · F free play`, x + w / 2, 1048, 16, 'rgba(255,255,255,0.45)', 'center', '600');
+  if (!LITE) text(`F11 full screen · M sound${muted ? ' (off)' : ''} · F free play`, x + w / 2, 1048, 16, 'rgba(255,255,255,0.45)', 'center', '600');
 }
 
 // ---------- Upgrade cards ----------
@@ -1629,7 +1683,7 @@ function drawCards() {
     wrap(u.desc, x + CARD_W / 2, y + 305, 22, CARD_W - 44, 'rgba(255,255,255,0.82)', 29);
     const how = u.place ? (u.count ? `you place ${u.count}` : 'you place it') : 'added now';
     text(how, x + CARD_W / 2, y + CARD_H - 50, 20, u.place ? C.gold : C.teal, 'center', '800');
-    text(`press ${i + 1}`, x + CARD_W / 2, y + CARD_H - 22, 18, 'rgba(255,255,255,0.45)', 'center', '600');
+    if (!LITE) text(`press ${i + 1}`, x + CARD_W / 2, y + CARD_H - 22, 18, 'rgba(255,255,255,0.45)', 'center', '600');
   });
   ctx.globalAlpha = 1;
   const on = rerolls > 0;
@@ -1730,6 +1784,22 @@ function drawScreens() {
   else if (state === 'wheel') drawWheel();
 }
 
+// Upright phone: a "turn it sideways" screen, drawn straight in screen pixels
+function drawTurnPhone(t) {
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.fillStyle = '#071d2b'; ctx.fillRect(0, 0, cv.width, cv.height);
+  const k = cv.width / 400, cx = cv.width / 2, cy = cv.height * 0.42;
+  ctx.setTransform(k, 0, 0, k, cx, cy);
+  const a = Math.min(1, Math.max(0, Math.sin(t * 1.2) * 1.4)) * Math.PI / 2;   // the phone tips over and back
+  ctx.save(); ctx.rotate(-a);
+  rrect(-45, -80, 90, 160, 14); ctx.lineWidth = 6; ctx.strokeStyle = C.teal; ctx.stroke();
+  ctx.fillStyle = 'rgba(46,230,214,0.12)'; ctx.fill();
+  ctx.beginPath(); ctx.arc(0, 66, 5, 0, Math.PI * 2); ctx.fillStyle = C.teal; ctx.fill();
+  ctx.restore();
+  text('TURN YOUR PHONE', 0, 150, 30, C.gold, 'center', '900');
+  text('SIDEWAYS TO PLAY', 0, 188, 30, C.gold, 'center', '900');
+  text('Peg Drop plays on a wide screen', 0, 232, 17, 'rgba(255,255,255,0.7)', 'center', '600');
+}
 let frameErrs = 0;
 function frame(now) {
   requestAnimationFrame(frame);   // first, so one bad frame can never stop the game
@@ -1741,13 +1811,14 @@ function frame(now) {
 }
 function drawFrame(now) {
   const dt = Math.min(0.05, (now - prev) / 1000); prev = now;
+  if (portrait()) { drawTurnPhone(now / 1000); return; }   // the game waits while the phone is upright
   update(dt);
+  if (!layers || layers.w !== cv.width || layers.h !== cv.height) buildLayers();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.fillStyle = '#030b12'; ctx.fillRect(0, 0, cv.width, cv.height);
+  ctx.drawImage(layers.both, 0, 0);
   ctx.setTransform(scale, 0, 0, scale, offX, offY);
-  drawBackground();
-  if (shake > 0) { const k = shake * 14; ctx.translate((Math.random() - 0.5) * k, (Math.random() - 0.5) * k); }
-  drawCabinet();
+  drawStars();
+  drawBulbs();
   drawBanner();
   drawBoard();
   drawPlacement();
