@@ -52,12 +52,14 @@ const RARITY = {
   5: { stars: '★★★★★', name: 'LEGENDARY', color: '#ff8a3d', weight: 0.25, bg: '#4a2108' },
 };
 
+// Pocket colors (user, 2026-12-10, so only the Point Stealer is red): $10,000 green, $1,000 blue,
+// $500 gold, $100 slate, $0 black
 function slotColor(base) {
-  if (base >= 10000) return '#ffc53d';
+  if (base >= 10000) return '#2fd47f';
   if (base >= 1000) return '#3f8cff';
-  if (base >= 500) return '#2fbf7f';
+  if (base >= 500) return '#ffc53d';
   if (base >= 100) return '#5b6f8f';
-  return '#8a2342';
+  return '#22262e';
 }
 // Up to $999 billion in full; from a trillion up, in words with 3 figures ("$8.30 quintillion"),
 // since past about 9 quadrillion the game can't hold every digit anyway
@@ -163,6 +165,7 @@ const UPGRADES = [
   { id: 'magnet', r: 2, name: 'Magnet Peg', desc: 'A green peg that pulls falling chips toward it.', place: 'peg' },
   { id: 'midasPeg', r: 3, name: 'Midas Peg', desc: 'Any chip that touches it turns golden: x3 on everything.', place: 'peg' },
   { id: 'clonePeg', r: 4, name: 'Clone Peg', desc: 'Turn any peg pink so it clones chips.', place: 'peg' },
+  { id: 'clonePegs3', r: 5, name: '3 Clone Pegs', desc: 'Turn three pegs pink so they clone chips.', place: 'peg', count: 3 },   // user asked, 2026-12-10
   { id: 'goldPeg', r: 2, name: 'Golden Peg', desc: 'A peg that doubles a chip on every drop, for good.', place: 'peg' },
   { id: 'ringPeg', r: 1, name: 'Bonus Ring', desc: 'A ring peg worth $100 on every drop, for good.', place: 'peg' },
   { id: 'removePeg', r: 1, name: 'Remove Peg', desc: 'Take a peg off the board to open up a path.', place: 'peg' },
@@ -189,7 +192,7 @@ const UPGRADES = [
 const WHEEL = [
   { id: 'megaBonanza', r: 5, wheel: 'MEGA|BONANZA', name: 'Mega Bonanza', desc: 'Every pocket pays a fortune more.' },
   { id: 'chips5', r: 5, wheel: '+5|CHIPS', name: '+5 Chips', desc: 'Five more chips in your stack, every round.' },
-  { id: 'jackpotPocket', r: 5, wheel: 'JACKPOT|POCKET', name: 'Jackpot Pocket', desc: 'Once per run. Pick a pocket: it pays x5, bonuses included. A $0 pocket becomes $5,000.', place: 'slot' },
+  { id: 'jackpotPocket', r: 5, wheel: 'JACKPOT|POCKET', name: 'Jackpot Pocket', desc: 'Once per run. A pocket pays x5, bonuses included. A $0 one pays $5,000.', place: 'slot' },
   { id: 'cloneStorm', r: 5, wheel: 'CLONE|STORM', name: 'Clone Storm', desc: 'Place or swap three pink clone walls.', place: 'hole', count: 3 },
   { id: 'goldenStack', r: 5, wheel: 'GOLDEN|STACK', name: 'Golden Stack', desc: 'Two more golden chips at the bottom of your stack, every round.' },
   { id: 'midasTrio', r: 5, wheel: 'MIDAS|TRIO', name: 'Midas Trio', desc: 'Three Midas pegs: any chip that touches one turns golden.', place: 'peg', count: 3 },
@@ -197,6 +200,29 @@ const WHEEL = [
   { id: 'multSurge', r: 5, wheel: 'MULTIPLIER|SURGE', name: 'Multiplier Surge', desc: 'Every round starts with +5 on the round multiplier.' },
 ];
 const upgradeById = Object.fromEntries(UPGRADES.concat(WHEEL).map(u => [u.id, u]));
+// Perk Wheel (user, 2026-12-10): after a cleared round you can spin this instead of picking a card.
+// Good prizes, but one wedge is the Point Stealer: a random pocket turns red for the next round and
+// takes its amount away from your score instead of paying it.
+const STEALER = { id: 'stealer', r: 0, name: 'Point Stealer', desc: 'A random pocket turns red for a round. Chips landing there take money away.' };
+const PERK_WHEEL = [['bonanza', 'BONANZA|'], ['doubleSlot', 'DOUBLE|POCKET'], ['stealer', 'POINT|STEALER'], ['extraChips3', '+3|CHIPS'],
+  ['goldenChip', 'GOLDEN|CHIP'], ['warpPocket', 'WARP|POCKET'], ['clonePegs3', '3 CLONE|PEGS'], ['multPocket', 'MULTIPLIER|POCKET']]
+  .map(([id, w]) => ({ ...(id === 'stealer' ? STEALER : upgradeById[id]), wheel: w }));
+const PERK_COLORS = ['#0f8f86', '#3d4fd6', '#d0102c', '#d9a400', '#7a2bd6', '#ff8a3d', '#2f9f4f', '#b0206a'];
+// Perk Wheel levels (user, 2026-12-10): pay gems on each spin for a better wheel. Level 1 is free and has the
+// Point Stealer; levels 2 and 3 have no Stealer (user chose); level 3 has the Jackpot Drop.
+const JACKPOT_DROP = { id: 'jackpotDrop', r: 5, name: 'Jackpot Drop', desc: 'Drop one chip on the big Jackpot board. The middle pocket doubles your run total.' };
+const perkWedges = list => list.map(([id, w]) => ({ ...(id === 'stealer' ? STEALER : id === 'jackpotDrop' ? JACKPOT_DROP : upgradeById[id]), wheel: w }));
+const PERK_LEVELS = [PERK_WHEEL,
+  perkWedges([['bonanza', 'BONANZA|'], ['clonePegs3', '3 CLONE|PEGS'], ['cloneStorm', 'CLONE|STORM'], ['doubleSlot', 'DOUBLE|POCKET'],
+    ['goldenStack', 'GOLDEN|STACK'], ['extraChips3', '+3|CHIPS'], ['warpPocket', 'WARP|POCKET'], ['multPocket', 'MULTIPLIER|POCKET']]),
+  perkWedges([['megaBonanza', 'MEGA|BONANZA'], ['clonePegs3', '3 CLONE|PEGS'], ['jackpotDrop', 'JACKPOT|DROP'], ['cloneStorm', 'CLONE|STORM'],
+    ['goldenStack', 'GOLDEN|STACK'], ['chips5', '+5|CHIPS'], ['midasTrio', 'MIDAS|TRIO'], ['multSurge', 'MULTIPLIER|SURGE']])];
+const PERK_LEVEL_COLORS = [PERK_COLORS,
+  ['#0f8f86', '#c2187a', '#d9a400', '#3d4fd6', '#7a2bd6', '#ff8a3d', '#2f9f4f', '#b0206a'],
+  ['#ff8a3d', '#c2187a', '#e0a800', '#0f8f86', '#7a2bd6', '#3d4fd6', '#d97a00', '#b0206a']];
+const PERK_COST = [0, 10, 25];
+const PERK_LEVEL_INFO = ['Has the Point Stealer', 'Bigger prizes, no Stealer', 'Legendary + JACKPOT'];
+const STEAL_RED = '#ff2d4a';
 
 // ---------- State ----------
 let state = 'title';   // title | upgrade | wheel | place | play | over
@@ -208,7 +234,88 @@ let chips = [], popups = [], parts = [], ripples = [], banner = null;
 let chipNo = 0, overAt = 0, time = 0, newBest = false, freePlay = false, chipsDropped = 0, lastDrop = -9, continues = 0, gemsEarned = 0;
 let gems = +(localStorage.getItem('pegdrop.gems') || 0);
 let multBonus = 0, wheel = null;   // Multiplier Surge; the Death Match wheel
-function addGems(n) { gems += n; localStorage.setItem('pegdrop.gems', String(gems)); }
+let gemFlash = 0;   // the gem counter at the top lights up when gems change
+function addGems(n) { gems += n; localStorage.setItem('pegdrop.gems', String(gems)); gemFlash = 1; }
+const loadJSON = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) || d; } catch { return d; } };
+
+// Gem shop (user, 2026-12-10): perks bought with gems, kept for good, starting with the next run
+const SHOP = [
+  { id: 'chip', name: 'Extra Chip', desc: 'One more chip in your stack, every round.', costs: [30, 60, 120] },
+  { id: 'reroll', name: 'Extra Reroll', desc: 'One more free NEW CARDS on every upgrade pick.', costs: [20, 50] },
+  { id: 'golden', name: 'Golden Start', desc: 'A golden chip in your stack from round 1.', costs: [40] },
+  { id: 'gold', name: 'Gold Start', desc: 'One more gold peg on the board on every drop.', costs: [25, 60] },
+  { id: 'lucky', name: 'Lucky Cards', desc: 'Very rare and better cards turn up more often.', costs: [40, 100] },
+  { id: 'shield', name: 'Stealer Shield', desc: 'The Point Stealer only takes half as much.', costs: [30] },
+];
+let owned = loadJSON('pegdrop.shop', {});
+const perk = id => owned[id] || 0;
+let shopFlashI = -1, shopFlashT = -9;
+function buyPerk(i) {
+  const it = SHOP[i]; if (!it) return;
+  const lvl = perk(it.id);
+  if (lvl >= it.costs.length || gems < it.costs[lvl]) return;
+  addGems(-it.costs[lvl]);
+  owned[it.id] = lvl + 1; localStorage.setItem('pegdrop.shop', JSON.stringify(owned));
+  shopFlashI = i; shopFlashT = time; sfx.place();
+}
+
+// Leaderboard (user chose this device only, 2026-12-10): the 10 best runs, saved at game over.
+// A run that continues after a game over keeps its one entry, which is updated at the next game over.
+let board = loadJSON('pegdrop.board', []);
+let playerName = localStorage.getItem('pegdrop.name') || '';
+let runId = 0, runName = '', runEntry = null, usedFree = false, overRank = -1;
+const reachedName = r => inDeathMatch(r) ? `Death Match round ${r - LAST_ROUND}` : `Level ${lvlOf(r)}, round ${rndOf(r)}`;
+function saveBoard() { localStorage.setItem('pegdrop.board', JSON.stringify(board)); }
+function recordRun() {
+  if (usedFree || freePlay || total <= 0) return -1;   // free play runs don't count
+  if (!runEntry) runEntry = { id: runId, name: runName || 'Player', total: 0, reached: 1, date: '' };
+  Object.assign(runEntry, { total, reached: level, date: new Date().toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) });
+  board = board.filter(e => e.id !== runId).concat(runEntry).sort((a, b) => b.total - a.total).slice(0, 10);
+  saveBoard();
+  return board.indexOf(runEntry);
+}
+// The name box: a real text box laid over the game-over screen, so phones get their keyboard
+const nameBox = document.createElement('input');
+nameBox.maxLength = 16; nameBox.placeholder = 'Type your name'; nameBox.spellcheck = false; nameBox.autocomplete = 'off';
+Object.assign(nameBox.style, { position: 'fixed', display: 'none', boxSizing: 'border-box', textAlign: 'center', fontWeight: '800',
+  fontFamily: '"Segoe UI", Arial, sans-serif', color: '#ffffff', background: '#06202c', border: '3px solid #ffc53d', borderRadius: '999px', outline: 'none' });
+document.body.appendChild(nameBox);
+// The player types their name after pressing PLAY (user, 2026-12-10); it goes on the leaderboard
+nameBox.addEventListener('input', () => { playerName = nameBox.value.trim(); localStorage.setItem('pegdrop.name', playerName); });
+for (const ev of ['keydown', 'keyup']) nameBox.addEventListener(ev, e => {   // typing a name never presses game keys
+  e.stopPropagation();
+  if (ev !== 'keydown') return;
+  if (e.key === 'Enter') { audioOn(); confirmName(); }
+  else if (e.key === 'Escape') { nameBox.blur(); state = 'title'; }
+});
+function confirmName() {
+  if (state !== 'name' || !playerName) return;
+  nameBox.blur();
+  if (localStorage.getItem('pegdrop.tutSeen')) newRun(); else openTut('play');
+}
+function placeNameBox() {
+  const show = state === 'name' && !portrait();
+  if (!show) { if (nameBox.style.display !== 'none') { nameBox.style.display = 'none'; nameBox.blur(); } return; }
+  const x = CX - 320, y = 470, w = 640, h = 76, k = scale / dpr;
+  Object.assign(nameBox.style, { left: (x * scale + offX) / dpr + 'px', top: (y * scale + offY) / dpr + 'px', width: w * k + 'px', height: h * k + 'px',
+    fontSize: 38 * k + 'px', borderWidth: Math.max(2, 3 * k) + 'px' });
+  if (nameBox.style.display === 'none') {
+    nameBox.style.display = '';
+    nameBox.value = playerName;
+    nameBox.focus(); nameBox.select();   // ready to type straight away (the last name is filled in)
+  }
+}
+function drawNameScreen() {
+  ctx.fillStyle = 'rgba(3,10,18,0.9)'; ctx.fillRect(0, 0, W, H);
+  text("WHO'S PLAYING?", CX, 300, 90, C.gold, 'center', '900', 30);
+  text('Type your name. It goes on the leaderboard when the game ends.', CX, 400, 30, 'rgba(255,255,255,0.75)', 'center', '600');
+  button('nameBack', 'BACK', CX - 320, 600, 300, 72, C.teal, true, 30);
+  button('nameGo', 'START  →', CX + 20, 600, 300, 72, C.gold, !!playerName, 32);
+  if (!LITE) text(playerName ? 'press Enter to start' : 'type a name to start', CX, 720, 24, 'rgba(255,255,255,0.5)', 'center', '600');
+}
+
+// How to play (user, 2026-12-10): shown before the very first game, and from the title screen
+let tutPage = 0, tutThen = 'title', screenFrom = 'title';
 let best = +(localStorage.getItem('pegdrop.best2') || 0);
 let bestLevel = +(localStorage.getItem('pegdrop.bestLevel') || 0);
 let muted = localStorage.getItem('pegdrop.muted') === '1';
@@ -269,8 +376,9 @@ function newRun() {
   for (const h of holes) h.stick = null;
   sticks = [];
   slots = makeSlots();
-  level = 1; total = 0; chipsPerLevel = START_CHIPS; goldCount = GOLD_START; maxMult = 8;
-  taken = {}; specials = []; lastPick = null; multBonus = 0; wheel = null; runBestDrop = 0; newBest = false; lastScore = 0; lastGoal = 0; continues = 0; gemsEarned = 0;
+  level = 1; total = 0; chipsPerLevel = START_CHIPS + perk('chip'); goldCount = GOLD_START + perk('gold'); maxMult = 8;
+  runId = Date.now(); runName = playerName; runEntry = null; usedFree = freePlay; overRank = -1;
+  taken = {}; specials = perk('golden') ? ['golden'] : []; lastPick = null; multBonus = 0; wheel = null; runBestDrop = 0; newBest = false; lastScore = 0; lastGoal = 0; continues = 0; gemsEarned = 0;
   // Starting layout (user, 2026-12-09): the 4 starting walls form two funnels, a mirrored V of two walls
   // slanting inward with a one-peg gap at the bottom. Guide walls funnel up high, pink clone walls lower down.
   // Where each funnel sits is random. Plus one pink clone peg.
@@ -300,7 +408,17 @@ function newRun() {
 // doesn't pick one by accident (user asked 2026-12-08). Keys 1-3 work straight away.
 const CARD_LOCK = 0.9;
 let upgradeAt = -9, lastPick = null;
-function openUpgrades() { rearm(); state = 'upgrade'; offers = pickOffers(); rerolls = 1; upgradeAt = time; }
+function openUpgrades() { rearm(); state = 'upgrade'; offers = pickOffers(); rerolls = 1 + perk('reroll'); upgradeAt = time; }
+function openPerkWheel() {
+  state = 'wheel'; sfx.card();
+  wheel = { rot: Math.random() * Math.PI * 2, spinning: false, result: -1, lastSeg: 0, perk: true, lvl: 0, list: PERK_LEVELS[0] };
+}
+function startGame() { state = 'name'; }   // name first, then the game (or the tutorial the very first time)
+function openTut(then) { tutThen = then; tutPage = 0; state = 'tut'; localStorage.setItem('pegdrop.tutSeen', '1'); }
+function tutNext() { if (tutPage < TUT.length - 1) tutPage++; else tutDone(); }
+function tutDone() { if (tutThen === 'play') newRun(); else state = 'title'; }
+function openScreen(s) { screenFrom = state; state = s; }
+function closeScreen() { state = screenFrom === 'over' ? 'over' : 'title'; }
 
 function startLevel() {
   goal = goalNow(level);
@@ -598,9 +716,17 @@ function land(b) {
   b.landed = true;
   s.flash = 1;
   const factor = chipFactor(b);
+  if (s.steal) {   // Point Stealer: takes what the pocket would have paid (half with the shield); never below $0
+    const take = Math.min(roundScore, Math.round(pays(s) * factor * roundMult * (perk('shield') ? 0.5 : 1)));
+    roundScore -= take; total = Math.max(0, total - take);
+    popups.push({ x: cx, y: DIV_TOP - 30, text: 'STOLEN! -' + money(take), color: STEAL_RED, size: 42, t: 0 });
+    burst(cx, FLOOR - 40, STEAL_RED, 30, 420);
+    sfx.bust(); lightPocket(s);
+    return;
+  }
   const pts = Math.round(pays(s) * factor * roundMult);
   if (pts === 0) {
-    popups.push({ x: cx, y: DIV_TOP - 30, text: 'BUST!', color: '#ff6b7f', size: 42, t: 0 });
+    popups.push({ x: cx, y: DIV_TOP - 30, text: 'BUST!', color: '#c9d3dd', size: 42, t: 0 });
     sfx.bust();
   } else {
     addScore(pts);
@@ -683,12 +809,13 @@ const sfx = {
 
 // ---------- Upgrade flow ----------
 function offerable(u) { return !(u.id === 'bigMult' && maxMult >= 16); }
+const cardWeight = u => RARITY[u.r].weight * (u.r >= 3 ? [1, 1.6, 2.2][perk('lucky')] : 1);   // Lucky Cards (gem shop)
 function weightedPick(pool, n) {
   pool = pool.slice(); const out = [];
   while (out.length < n && pool.length) {
-    const sum = pool.reduce((a, u) => a + RARITY[u.r].weight, 0);
+    const sum = pool.reduce((a, u) => a + cardWeight(u), 0);
     let x = Math.random() * sum, i = 0;
-    while ((x -= RARITY[pool[i].r].weight) > 0) i++;
+    while ((x -= cardWeight(pool[i])) > 0) i++;
     out.push(pool.splice(Math.min(i, pool.length - 1), 1)[0]);
   }
   return out;
@@ -705,6 +832,7 @@ function chooseOffer(i) { takeUpgrade(offers[i]); }
 function takeUpgrade(u) {
   if (!u) return;
   sfx.card();
+  if (u.id === 'jackpotDrop') { openJackpot(); return; }
   if (u.place) {
     placing = { ...u, left: u.count || 1 };
     if (!placeTargets().length) { placing = null; applyUpgrade(u, null); return; }   // nowhere left to put it
@@ -730,7 +858,8 @@ function slotEffect(id, s) {
 let bonanzaWon = 0, bonanzaName = '';
 function applyUpgrade(u, target) {
   lastPick = u.name;
-  if (!placing || placing.left === (placing.count || 1)) taken[u.id] = (taken[u.id] || 0) + 1;
+  if (u.id !== 'stealer' && (!placing || placing.left === (placing.count || 1))) taken[u.id] = (taken[u.id] || 0) + 1;
+  let stolen = null;
   if (target) switch (u.place) {
     case 'hole':
       if (u.id === 'guideWall' && target.stick) { sticks = sticks.filter(s => s !== target.stick); target.stick = null; }   // Wall on a wall: remove it
@@ -756,6 +885,12 @@ function applyUpgrade(u, target) {
     case 'goldenStack': specials.push('golden', 'golden'); break;
     case 'goldFever': goldCount += 4; break;
     case 'multSurge': multBonus += 5; break;
+    case 'stealer': {   // a random paying pocket (not a warp or multiplier pocket) steals for one round
+      const pool = slots.filter(sl => sl.v > 0 && !sl.warp && !sl.multP);
+      stolen = pool.length ? pool[(Math.random() * pool.length) | 0] : null;
+      if (stolen) { stolen.steal = true; stolen.flash = 1; }
+      break;
+    }
     case 'megaBonanza': {   // drawn when the wheel stops: see spinResult()
       for (const sl of slots) { sl.bonus += u.amt; sl.v = slotValue(sl); sl.flash = 1; }
       bonanzaWon = u.amt; bonanzaName = 'MEGA BONANZA!';
@@ -776,7 +911,10 @@ function applyUpgrade(u, target) {
     banner = { text: bonanzaName, sub: `+${money(bonanzaWon)} on every pocket`, t: 0, color: C.gold };
     confetti(); sfx.big(); bonanzaWon = 0;
   }
-  if (banner) { banner.pick = u.name; banner.t = 0; }
+  if (stolen) {
+    banner = { text: 'POINT STEALER!', sub: `The red ${money(stolen.v)} pocket takes money away this round${perk('shield') ? ' (shield: half)' : ''}`, t: 0, color: STEAL_RED };
+    sfx.bust();
+  } else if (banner) { banner.pick = u.name; banner.won = !!u.fromWheel; banner.t = 0; }
 }
 function removable(p) { return p.base === 'normal' && !p.removed && !sticks.some(s => s.hole.a === p || s.hole.b === p); }
 function placeTargets() {
@@ -829,15 +967,43 @@ cv.addEventListener('pointerdown', e => {
   if (e.button !== 0) return;
   aimX = clampAim(p.x);
   refreshHover();   // a tap has no hover before it: work out what is under the finger now
+  const bt = btnAt(p.x, p.y);
+  if (bt) { pressBtn(bt); return; }
+  if (state === 'title' || state === 'shop' || state === 'cards' || state === 'name') return;   // only the buttons do something there
+  if (state === 'board') { closeScreen(); return; }
+  if (state === 'tut') { tutNext(); return; }
   // with a continue on offer, a stray click doesn't throw the run away: Space starts a new one
   // (on a phone there is no Space key: a tap away from the continue button starts a new run after 2 s)
   if (state === 'over' && canContinue() && !overContinueHover() && !(LITE && time - overAt > 2)) return;
   primaryAction();
 });
 function clampAim(x) { return Math.max(L + BR, Math.min(R - BR, x)); }
+function pressBtn(id) {
+  sfx.card();
+  if (id === 'play') startGame();
+  else if (id === 'tut') openTut('title');
+  else if (id === 'shop' || id === 'board') openScreen(id);
+  else if (id === 'back') closeScreen();
+  else if (id === 'spin') { if (time - upgradeAt >= CARD_LOCK) openPerkWheel(); }
+  else if (id.startsWith('plvl')) { if (wheel && wheel.perk && !wheel.spinning && wheel.result < 0) { const i = +id.slice(4); if (gems >= PERK_COST[i]) { wheel.lvl = i; wheel.list = PERK_LEVELS[i]; } } }
+  else if (id === 'wheelBack') { state = 'upgrade'; wheel = null; }
+  else if (id === 'tutBack') tutPage = Math.max(0, tutPage - 1);
+  else if (id === 'tutNext') tutNext();
+  else if (id === 'tutSkip') tutDone();
+  else if (id === 'nameGo') confirmName();
+  else if (id === 'nameBack') state = 'title';
+  else if (id === 'cards') { catPage = 0; openScreen('cards'); }
+  else if (id === 'catPrev') catPage = Math.max(0, catPage - 1);
+  else if (id === 'catNext') catPage = Math.min(catPages() - 1, catPage + 1);
+  else if (id.startsWith('buy')) buyPerk(+id.slice(3));
+}
 function primaryAction() {
-  if (state === 'title') newRun();
+  if (state === 'title') startGame();
+  else if (state === 'tut') tutNext();
+  else if (state === 'name') confirmName();
+  else if (state === 'shop' || state === 'board' || state === 'cards') closeScreen();
   else if (state === 'wheel') wheelAction();
+  else if (state === 'jackpot') jackpotAction();
   else if (state === 'over') { if (overContinueHover()) continueRun(); else if (time - overAt > 1.0) newRun(); }
   else if (state === 'upgrade') { if (time - upgradeAt < CARD_LOCK) return; if (hoverCard >= 0) chooseOffer(hoverCard); else if (hoverReroll) reroll(); }
   else if (state === 'place') { const t = findTarget(); if (t) applyUpgrade(placing, t); }
@@ -859,12 +1025,25 @@ addEventListener('keydown', e => {
   } else if (state === 'upgrade' && /^Digit[123]$/.test(e.code)) { audioOn(); chooseOffer(+e.code.slice(5) - 1); }
   else if (state === 'upgrade' && e.code === 'KeyR') { audioOn(); reroll(); }
   else if (state === 'over' && e.code === 'KeyC') { audioOn(); continueRun(); }
+  else if ((state === 'title' || state === 'over') && e.code === 'KeyG') { audioOn(); openScreen('shop'); }
+  else if (state === 'over' && e.code === 'KeyL') { audioOn(); openScreen('board'); }
+  else if (state === 'title' && e.code === 'KeyH') { audioOn(); openTut('title'); }
+  else if (state === 'shop' && /^Digit[1-6]$/.test(e.code)) { audioOn(); buyPerk(+e.code.slice(5) - 1); }
+  else if ((state === 'shop' || state === 'board' || state === 'cards') && (e.code === 'KeyB' || e.code === 'Backspace')) closeScreen();
+  else if (state === 'title' && e.code === 'KeyC') { audioOn(); pressBtn('cards'); }
+  else if (state === 'cards' && e.code === 'ArrowLeft') catPage = Math.max(0, catPage - 1);
+  else if (state === 'cards' && e.code === 'ArrowRight') catPage = Math.min(catPages() - 1, catPage + 1);
+  else if (state === 'tut' && e.code === 'ArrowLeft') tutPage = Math.max(0, tutPage - 1);
+  else if (state === 'tut' && e.code === 'ArrowRight') tutNext();
+  else if (state === 'upgrade' && e.code === 'KeyW') { audioOn(); pressBtn('spin'); }
+  else if (state === 'wheel' && wheel && wheel.perk && !wheel.spinning && wheel.result < 0 && e.code === 'KeyB') pressBtn('wheelBack');
+  else if (state === 'wheel' && wheel && wheel.perk && /^Digit[123]$/.test(e.code)) pressBtn('plvl' + (+e.code.slice(5) - 1));
   else if (e.code === 'F11') { e.preventDefault(); host('fullscreen'); }
   else if (e.code === 'Escape') host('exitfull');
   else if (e.code === 'KeyM') {
     muted = !muted; localStorage.setItem('pegdrop.muted', muted ? '1' : '0');
     if (master) master.gain.value = muted ? 0 : 0.5;
-  } else if (e.code === 'KeyF') freePlay = !freePlay;
+  } else if (e.code === 'KeyF') { freePlay = !freePlay; if (freePlay) usedFree = true; }
 });
 addEventListener('keyup', e => { keys[e.code] = false; });
 addEventListener('contextmenu', e => e.preventDefault());
@@ -898,6 +1077,7 @@ function update(dt) {
   for (const s of sticks) s.flash = Math.max(0, s.flash - dt * 3);
   for (const s of slots) { s.flash = Math.max(0, s.flash - dt * 1.5); s.litFlash = Math.max(0, (s.litFlash || 0) - dt * 2); }
   for (const t of teeth) t.litFlash = Math.max(0, t.litFlash - dt * 2);
+  gemFlash = Math.max(0, gemFlash - dt * 1.5);
   for (const p of popups) p.t += dt;
   popups = popups.filter(p => p.t < 1.4);
   for (const r of ripples) r.t += dt;
@@ -906,6 +1086,10 @@ function update(dt) {
   parts = parts.filter(p => p.t < p.life);
   if (banner) { banner.t += dt * (banner.pick ? 0.6 : 1); if (banner.t > 2) banner = null; }
 
+  if (state === 'jackpot' && jp && jp.phase === 'drop') {
+    let a = dt;
+    while (a > 0 && jp.phase === 'drop') { const h = Math.min(a, 1 / 240); stepJackpot(h); a -= h; }
+  }
   if (state === 'wheel' && wheel && wheel.spinning) {
     const k = Math.min(1, (time - wheel.start) / wheel.dur), e = 1 - Math.pow(1 - k, 4);
     wheel.rot = wheel.from + (wheel.to - wheel.from) * e;
@@ -917,13 +1101,14 @@ function update(dt) {
 }
 function refreshHover() {
   hoverCard = state === 'upgrade' && time - upgradeAt >= CARD_LOCK ? cardAt(mx, my) : -1;
-  hoverReroll = state === 'upgrade' && Math.abs(mx - CX) < RR_W / 2 && Math.abs(my - RR_Y) < RR_H / 2;
+  hoverReroll = state === 'upgrade' && Math.abs(mx - RR_X) < RR_W / 2 && Math.abs(my - RR_Y) < RR_H / 2;
   hoverTarget = state === 'place' ? findTarget() : null;
 }
 
 function endLevel() {
   lastScore = roundScore; lastGoal = goal;
-  if (roundScore >= goal) {
+  if (goalHit || roundScore >= goal) {   // a goal once reached stays reached, even if the Point Stealer takes some back
+    for (const sl of slots) sl.steal = false;
     gemsEarned = lvlOf(level); addGems(gemsEarned);   // gems: the level number for every cleared round, kept between runs
     level++;
     if (level > bestLevel) { bestLevel = level; localStorage.setItem('pegdrop.bestLevel', String(level)); }
@@ -935,6 +1120,7 @@ function endLevel() {
   } else {
     state = 'over'; overAt = time;
     newBest = false;
+    overRank = recordRun();
     if (total > best) { best = total; newBest = true; localStorage.setItem('pegdrop.best2', String(best)); confetti(); }
     if (level > bestLevel) { bestLevel = level; localStorage.setItem('pegdrop.bestLevel', String(level)); }
     sfx.over();
@@ -956,6 +1142,130 @@ function continueRun() {
   sfx.level();
 }
 
+// ---------- Jackpot Drop (user, 2026-12-10) ----------
+// A much bigger board of its own: one chip, 11 pockets, the Jackpot in the middle pays your whole run total
+// again (doubling it). The other pockets pay a share of the run total.
+const JP = { l: 190, r: 1730, rowTop: 250, rows: 12, rowH: 50, sp: 70, pTop: 880, pBot: 1010, R: 20, pr: 9, dropY: 182 };
+const JP_N = 11, JP_JW = 80, JP_W = (JP.r - JP.l - JP_JW) / (JP_N - 1);   // the Jackpot pocket is narrower than the rest
+const JP_EDGES = [JP.l]; for (let i = 0; i < JP_N; i++) JP_EDGES.push(JP_EDGES[i] + (i === 5 ? JP_JW : JP_W));
+const jpPocketAt = x => { for (let i = 0; i < JP_N; i++) if (x < JP_EDGES[i + 1]) return i; return JP_N - 1; };
+const JP_SHARES = [0.5, 0.05, 0.2, 0.1, 0.3, 'J', 0.3, 0.1, 0.2, 0.05, 0.5];
+const jpPegs = [];
+for (let r = 0; r < JP.rows; r++) {
+  const y = JP.rowTop + r * JP.rowH;
+  for (let x = JP.l + (r % 2 ? JP.sp : JP.sp / 2); x < JP.r - 20; x += JP.sp) jpPegs.push({ x, y, flash: 0 });
+}
+const jpTops = JP_EDGES.slice(1, -1).map(x => ({ x, y: JP.pTop }));   // tops of the pocket walls
+let jp = null;
+const jpClamp = x => Math.max(JP.l + JP.R + 6, Math.min(JP.r - JP.R - 6, x));
+function openJackpot() {
+  const base = Math.max(1, total), round2 = v => v >= 1000 ? Math.round(v / 100) * 100 : Math.round(v);
+  jp = { phase: 'aim', base, ball: null, won: -1, doneAt: 0,
+    pockets: JP_SHARES.map(sh => sh === 'J' ? { jack: true, v: base } : { share: sh, v: round2(base * sh) }) };
+  for (const p of jpPegs) p.flash = 0;
+  state = 'jackpot'; confetti(); sfx.big();
+}
+function jackpotAction() {
+  if (!jp) return;
+  if (jp.phase === 'aim') {
+    jp.ball = { x: jpClamp(mx), y: JP.dropY, vx: (Math.random() - 0.5) * 360, vy: 0, still: 0 };
+    jp.phase = 'drop'; sfx.drop();
+  } else if (jp.phase === 'done' && time - jp.doneAt > 1) finishJackpot();
+}
+function jpBounce(b, px, py, rad, rest) {
+  const dx = b.x - px, dy = b.y - py, m = JP.R + rad, d2 = dx * dx + dy * dy;
+  if (d2 >= m * m || d2 === 0) return 0;
+  const d = Math.sqrt(d2), nx = dx / d, ny = dy / d;
+  b.x = px + nx * m; b.y = py + ny * m;
+  const vn = b.vx * nx + b.vy * ny;
+  if (vn >= 0) return 0;
+  b.vx -= (1 + rest) * vn * nx; b.vy -= (1 + rest) * vn * ny;
+  b.vx += (Math.random() - 0.5) * JP_JIT;
+  return -vn;
+}
+let JP_JIT = 140;   // sideways randomness on every peg hit
+function stepJackpot(h) {
+  const b = jp.ball;
+  b.vy += 1500 * h;
+  const sp = Math.hypot(b.vx, b.vy); if (sp > 1300) { b.vx *= 1300 / sp; b.vy *= 1300 / sp; }
+  b.x += b.vx * h; b.y += b.vy * h;
+  for (const p of jpPegs) {
+    if (Math.abs(b.x - p.x) > 40 || Math.abs(b.y - p.y) > 40) continue;
+    const vn = jpBounce(b, p.x, p.y, JP.pr, 0.5);
+    if (vn > 0) { p.flash = 1; if (vn > 80) tick(4, vn); }
+  }
+  for (const t of jpTops) jpBounce(b, t.x, t.y, 4, 0.4);
+  if (b.y > JP.pTop) for (const t of jpTops) {   // pocket walls
+    if (Math.abs(b.x - t.x) < JP.R + 3) { b.x = t.x + (b.x < t.x ? -1 : 1) * (JP.R + 3); b.vx = -b.vx * 0.4; }
+  }
+  if (b.x < JP.l + JP.R) { b.x = JP.l + JP.R; b.vx = Math.abs(b.vx) * 0.5; }
+  if (b.x > JP.r - JP.R) { b.x = JP.r - JP.R; b.vx = -Math.abs(b.vx) * 0.5; }
+  b.still = Math.hypot(b.vx, b.vy) < 25 ? b.still + h : 0;   // never sits on a peg for good
+  if (b.still > 0.4) { b.vx = (Math.random() < 0.5 ? -1 : 1) * 120; b.vy = -60; b.still = 0; }
+  if (b.y >= JP.pBot - JP.R) {
+    b.y = JP.pBot - JP.R;
+    const i = jpPocketAt(b.x);
+    jpLand(i);
+  }
+}
+function jpLand(i) {
+  const pk = jp.pockets[i];
+  jp.won = i; jp.phase = 'done'; jp.doneAt = time;
+  total += pk.v;
+  runBestDrop = Math.max(runBestDrop, pk.v); bestDrop = Math.max(bestDrop, pk.v);
+  if (pk.jack) { confetti(); confetti(); } else confetti();
+  sfx.big();
+}
+function finishJackpot() {
+  const pk = jp.pockets[jp.won];
+  jp = null; placing = null;
+  lastPick = 'Jackpot Drop';
+  startLevel();
+  banner = { text: pk.jack ? 'JACKPOT!' : 'JACKPOT DROP', sub: `+${money(pk.v)} on your run total${pk.jack ? ': doubled!' : ''}`, t: 0, color: C.gold };
+}
+function drawJackpot() {
+  ctx.fillStyle = 'rgba(3,10,18,0.96)'; ctx.fillRect(0, 0, W, H);
+  text('JACKPOT DROP', CX, 62, 76, C.gold, 'center', '900', 30);
+  fitText(jp.phase === 'aim' ? `One chip. Land in the middle and your run total of ${money(jp.base)} doubles!` : jp.phase === 'drop' ? 'Here it goes...' : '',
+    CX, 122, 28, W - 200, '#ffffff', 'center', '600');
+  rrect(JP.l - 30, 148, JP.r - JP.l + 60, JP.pBot - 148 + 30, 30);
+  const g = ctx.createLinearGradient(0, 148, 0, JP.pBot + 30); g.addColorStop(0, '#0b2c3c'); g.addColorStop(1, '#061520');
+  ctx.fillStyle = g; ctx.fill();
+  ctx.lineWidth = 5; ctx.strokeStyle = C.gold; ctx.shadowColor = C.gold; ctx.shadowBlur = 26; ctx.stroke(); ctx.shadowBlur = 0;
+  for (const p of jpPegs) {
+    p.flash = Math.max(0, p.flash - 0.04);
+    ctx.beginPath(); ctx.arc(p.x, p.y, JP.pr, 0, Math.PI * 2);
+    ctx.fillStyle = p.flash > 0 ? C.gold : '#cfe4f2'; ctx.fill();
+  }
+  jp.pockets.forEach((pk, i) => {
+    const x0 = JP_EDGES[i], pw = JP_EDGES[i + 1] - x0, won = jp.won === i;
+    const col = pk.jack ? C.gold : pk.share >= 0.5 ? '#2fd47f' : pk.share >= 0.3 ? '#3f8cff' : pk.share >= 0.2 ? '#7a5cff' : pk.share >= 0.1 ? '#5b6f8f' : '#22262e';
+    rrect(x0 + 5, JP.pTop + 8, pw - 10, JP.pBot - JP.pTop - 8, 14);
+    ctx.fillStyle = col; ctx.globalAlpha = won ? 0.75 + 0.25 * Math.sin(time * 10) : 0.85; ctx.fill(); ctx.globalAlpha = 1;
+    if (pk.jack || won) { ctx.lineWidth = 4; ctx.strokeStyle = '#ffffff'; ctx.shadowColor = col; ctx.shadowBlur = 30; ctx.stroke(); ctx.shadowBlur = 0; }
+    const tc = pk.jack ? '#06121f' : '#ffffff';
+    if (pk.jack) { fitText('JACK', x0 + pw / 2, JP.pTop + 36, 22, pw - 14, tc, 'center', '900'); fitText('POT', x0 + pw / 2, JP.pTop + 60, 22, pw - 14, tc, 'center', '900'); fitText('x2', x0 + pw / 2, JP.pTop + 98, 34, pw - 14, tc, 'center', '900'); }
+    else { fitText(money(pk.v), x0 + pw / 2, JP.pTop + 56, 28, pw - 18, tc, 'center', '900'); text(Math.round(pk.share * 100) + '%', x0 + pw / 2, JP.pTop + 96, 20, 'rgba(255,255,255,0.7)', 'center', '700'); }
+  });
+  for (const t of jpTops) { ctx.fillStyle = 'rgba(230,245,255,0.85)'; ctx.fillRect(t.x - 3, JP.pTop, 6, JP.pBot - JP.pTop); }
+  if (jp.phase === 'aim') {
+    const ax = jpClamp(mx);
+    ctx.setLineDash([8, 10]); ctx.strokeStyle = 'rgba(255,197,61,0.5)'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(ax, JP.dropY + 26); ctx.lineTo(ax, JP.rowTop - 20); ctx.stroke(); ctx.setLineDash([]);
+    drawChip(ax, JP.dropY, C.gold, '★', 1, time * 2, JP.R, true);
+    if (Math.sin(time * 4) > -0.3) text('Click or press Space to drop your chip', CX, 1058, 26, C.gold, 'center', '800', 14);
+  }
+  if (jp.ball) drawChip(jp.ball.x, jp.ball.y, C.gold, '★', 1, jp.ball.x / 20, JP.R, true);
+  if (jp.phase === 'done') {
+    const pk = jp.pockets[jp.won];
+    rrect(CX - 460, 440, 920, 200, 30); ctx.fillStyle = 'rgba(4,13,23,0.92)'; ctx.fill();
+    ctx.lineWidth = 5; ctx.strokeStyle = C.gold; ctx.shadowColor = C.gold; ctx.shadowBlur = 30; ctx.stroke(); ctx.shadowBlur = 0;
+    text(pk.jack ? 'JACKPOT!' : 'YOU WON', CX, 500, pk.jack ? 80 : 56, C.gold, 'center', '900', 26);
+    fitText(`+${money(pk.v)}${pk.jack ? '  ·  run total doubled!' : ''}`, CX, 572, 44, 860, '#ffffff', 'center', '900');
+    if (time - jp.doneAt > 1 && Math.sin(time * 4) > -0.3) text('Click or press Space to play on', CX, 616, 22, C.gold, 'center', '800');
+  }
+}
+
 // ---------- Death Match prize wheel ----------
 // 8 wedges, wedge i centred at angle rot + i*WSEG from the pointer at the top
 const WSEG = Math.PI * 2 / WHEEL.length;
@@ -969,6 +1279,11 @@ function wheelAction() {
   if (!wheel) return;
   if (wheel.result >= 0) { if (time - wheel.doneAt > 0.8) takeUpgrade(wheel.prize); return; }
   if (wheel.spinning) return;
+  if (wheel.perk) {   // the level's price is paid as the wheel starts
+    const cost = PERK_COST[wheel.lvl];
+    if (gems < cost) return;
+    if (cost) addGems(-cost);
+  }
   const k = (Math.random() * WHEEL.length) | 0, jitter = (Math.random() - 0.5) * WSEG * 0.7;
   let to = -k * WSEG + jitter;
   while (to < wheel.rot + Math.PI * 2 * 5) to += Math.PI * 2;   // at least 5 full turns
@@ -981,8 +1296,9 @@ function spinResult() {
     u.amt = Math.round(raw / mag) * mag;
     u.desc = `Every pocket pays ${money(u.amt)} more.`;
   }
+  u.fromWheel = true;
   wheel.result = wheel.pick; wheel.prize = u;
-  confetti(); sfx.big();
+  if (u.id === 'stealer') sfx.bust(); else { confetti(); sfx.big(); }
 }
 
 // ---------- Drawing helpers ----------
@@ -1159,12 +1475,13 @@ function slotTags(s) {
   const tags = [];
   if (s.multP) tags.push('+' + (2 * s.multP) + ' MULT');
   if (s.warp) tags.push(`WARP ${Math.max(0, WARPS_PER_LEVEL * s.warp - s.warpUsed)}`);
+  if (s.steal) tags.push('STEALER');
   return tags;
 }
 function drawSlots() {
   for (let i = 0; i < NSLOT; i++) {
     const s = slots[i];
-    const x0 = L + i * SLOT_W, x1 = x0 + SLOT_W, col = slotColor(s.base);
+    const x0 = L + i * SLOT_W, x1 = x0 + SLOT_W, col = s.steal ? STEAL_RED : slotColor(s.base);
     const gr = ctx.createLinearGradient(0, DIV_TOP, 0, FLOOR);
     gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(1, col);
     ctx.globalAlpha = 0.25 + s.flash * 0.6 + (s.base >= 10000 ? 0.12 * (1 + Math.sin(time * 3)) : 0);
@@ -1196,10 +1513,10 @@ function drawSlots() {
     ctx.translate(mt + skew * (my2 - FLOOR), my2);
     ctx.transform(1, 0, skew, 1, 0, 0);
     ctx.scale(1, 1.25);
-    fitText(money(pays(s)), 0, 0, 34, SLOT_W - 10, s.v === 0 ? '#ffd6dd' : '#06121f', 'center', '900');
+    fitText((s.steal ? '-' : '') + money(pays(s)), 0, 0, 34, SLOT_W - 10, s.steal || s.base === 0 ? '#ffffff' : '#06121f', 'center', '900');
     ctx.restore();
     const tags = slotTags(s);
-    if (tags.length) fitText(tags.join(' '), mt, FLOOR - 16, 18, SLOT_W - 8, C.gold, 'center', '900', 8);
+    if (tags.length) fitText(tags.join(' '), mt, FLOOR - 16, 18, SLOT_W - 8, s.steal ? '#ffd0d6' : C.gold, 'center', '900', 8);
   }
   ctx.strokeStyle = 'rgba(230,245,255,0.8)'; ctx.lineWidth = 5; ctx.lineCap = 'round';
   ctx.beginPath();
@@ -1436,7 +1753,7 @@ function drawDropper() {
   ctx.beginPath(); ctx.moveTo(x - hw - 4, bot); ctx.lineTo(x + hw + 4, bot); ctx.stroke();
 }
 
-const PEG_TYPE_FOR = { bouncyPegs: 'bouncy', magnet: 'magnet', midasPeg: 'midas', midasTrio: 'midas', clonePeg: 'pink', goldPeg: 'gold', ringPeg: 'ring' };
+const PEG_TYPE_FOR = { bouncyPegs: 'bouncy', magnet: 'magnet', midasPeg: 'midas', midasTrio: 'midas', clonePeg: 'pink', clonePegs3: 'pink', goldPeg: 'gold', ringPeg: 'ring' };
 function drawPlacement() {
   if (state !== 'place' || !placing) return;
   const pulse = 0.5 + 0.5 * Math.sin(time * 5);
@@ -1497,7 +1814,7 @@ function drawFx() {
     const top = banner.pick ? -126 : -80;
     rrect(-330, top, 660, 80 - top, 30); ctx.fillStyle = 'rgba(4,13,23,0.85)'; ctx.fill();
     ctx.lineWidth = 4; ctx.strokeStyle = banner.color; ctx.stroke();
-    if (banner.pick) fitText(`YOU PICKED: ${banner.pick.toUpperCase()}`, 0, -90, 32, 610, C.pink, 'center', '900', 12);
+    if (banner.pick) fitText(`${banner.won ? 'YOU WON' : 'YOU PICKED'}: ${banner.pick.toUpperCase()}`, 0, -90, 32, 610, C.pink, 'center', '900', 12);
     text(banner.text, 0, -18, 64, banner.color, 'center', '900', 24);
     fitText(banner.sub, 0, 44, 32, 620, '#ffffff', 'center', '700');
     ctx.restore(); ctx.globalAlpha = 1;
@@ -1577,7 +1894,7 @@ function drawRight() {
 
   box(x, 630, w, 130, 'RUN TOTAL', C.teal);
   fitText(money(total), x + w / 2, 692, 40, w - 30, '#ffffff', 'center', '900');
-  fitText(`best ${money(best)}  ·  ◆ ${gems} gems`, x + w / 2, 735, 20, w - 24, 'rgba(255,255,255,0.7)', 'center', '600');
+  fitText(`best ${money(best)}`, x + w / 2, 735, 20, w - 24, 'rgba(255,255,255,0.7)', 'center', '600');
 
   box(x, 780, w, 245, 'UPGRADES', C.pink);
   const list = Object.entries(taken);
@@ -1597,7 +1914,7 @@ function drawRight() {
 
 // ---------- Upgrade cards ----------
 const CARD_W = 330, CARD_H = 460, CARD_GAP = 40, CARD_Y = 280;
-const RR_W = 380, RR_H = 64, RR_Y = CARD_Y + CARD_H + 62;
+const RR_W = 380, RR_H = 64, RR_Y = CARD_Y + CARD_H + 62, RR_X = CX - 220;   // NEW CARDS on the left, SPIN THE PERK WHEEL on the right
 function cardX(i) { return CX - (3 * CARD_W + 2 * CARD_GAP) / 2 + i * (CARD_W + CARD_GAP); }
 function cardAt(x, y) {
   for (let i = 0; i < offers.length; i++) if (x >= cardX(i) && x <= cardX(i) + CARD_W && y >= CARD_Y && y <= CARD_Y + CARD_H) return i;
@@ -1607,9 +1924,20 @@ function drawIcon(u, x, y) {
   const id = u.id;
   ctx.save();
   const scaleAt = k => { ctx.translate(x, y); ctx.scale(k, k); ctx.translate(-x, -y); };
-  if (id.startsWith('extraChip')) {
-    const n = id === 'extraChip' ? 1 : +id.slice(-1);
-    for (let k = 0; k < n; k++) drawChip(x - 14 + k * 4, y + 22 - k * 22, CHIP_COLORS[k % CHIP_COLORS.length], '', 1, k, 22);
+  if (id === 'jackpotDrop') {
+    rrect(x - 56, y - 30, 112, 70, 12); ctx.fillStyle = C.gold; ctx.fill();
+    fitText('JACKPOT', x, y - 4, 24, 100, '#06121f', 'center', '900'); fitText('x2', x, y + 24, 26, 100, '#06121f', 'center', '900');
+    for (let k = -2; k <= 2; k++) { ctx.beginPath(); ctx.arc(x + k * 24, y - 50, 5, 0, Math.PI * 2); ctx.fillStyle = '#cfe4f2'; ctx.fill(); }
+  } else if (id === 'stealer') {
+    rrect(x - 52, y - 34, 104, 76, 12); ctx.fillStyle = STEAL_RED; ctx.fill();
+    fitText('-$', x, y + 4, 44, 92, '#ffffff', 'center', '900', 10);
+  } else if (id === 'goldenStack') {
+    drawChip(x - 22, y + 8, C.gold, '★', 1, time, 28, true); drawChip(x + 22, y - 8, C.gold, '★', 1, time + 1, 28, true);
+  } else if (id === 'multSurge') {
+    text('+5x', x, y, 60, C.gold, 'center', '900', 22);
+  } else if (id.startsWith('extraChip') || id === 'chips5') {
+    const n = id === 'extraChip' ? 1 : id === 'chips5' ? 5 : +id.slice(-1), st = n > 3 ? 13 : 22;
+    for (let k = 0; k < n; k++) drawChip(x - 14 + k * 4, y + 22 + (n > 3 ? 18 : 0) - k * st, CHIP_COLORS[k % CHIP_COLORS.length], '', 1, k, 22);
     text('+' + n, x + 46, y - 20, 38, C.gold, 'center', '900', 12);
   } else if (id === 'goldenChip') {
     drawChip(x, y, C.gold, '★', 1, time, 34, true);
@@ -1617,7 +1945,8 @@ function drawIcon(u, x, y) {
     drawChip(x, y, C.violet, '1.5', 1, time, 34);
     text('⚡', x + 40, y - 30, 30, C.gold, 'center', '900', 10);
   } else if (PEG_TYPE_FOR[id]) {
-    if (id === 'bouncyPegs') { scaleAt(2.4); drawPeg({ x: x - 12, y, r: PR, type: 'bouncy', base: 'x', flash: 0 }); drawPeg({ x: x + 12, y: y - 6, r: PR, type: 'bouncy', base: 'x', flash: 0 }); }
+    if (id === 'clonePegs3') { scaleAt(2.2); [[-16, 6], [0, -10], [16, 6]].forEach(([dx, dy]) => drawPeg({ x: x + dx, y: y + dy, r: PR, type: 'pink', base: 'x', flash: 0, used: false })); }
+    else if (id === 'bouncyPegs') { scaleAt(2.4); drawPeg({ x: x - 12, y, r: PR, type: 'bouncy', base: 'x', flash: 0 }); drawPeg({ x: x + 12, y: y - 6, r: PR, type: 'bouncy', base: 'x', flash: 0 }); }
     else { scaleAt(3); drawPeg({ x, y, r: PR, type: PEG_TYPE_FOR[id], base: id === 'goldPeg' ? 'gold' : 'x', flash: 0, used: false }); }
   } else if (id === 'removePeg' || id === 'removePegs') {
     const n = id === 'removePeg' ? 1 : 3;
@@ -1628,7 +1957,7 @@ function drawIcon(u, x, y) {
       ctx.beginPath(); ctx.moveTo(px - 13, py - 13); ctx.lineTo(px + 13, py + 13); ctx.moveTo(px + 13, py - 13); ctx.lineTo(px - 13, py + 13); ctx.stroke();
     }
   } else if (u.place === 'hole') {
-    const kind = id === 'cloneWall' ? 'clone' : id === 'bouncyWalls' ? 'bouncy' : 'guide';
+    const kind = wallKind(id);
     const n = u.count || 1;
     scaleAt(1.6);
     if (id === 'guideWall') {   // add one, or take one away
@@ -1645,14 +1974,16 @@ function drawIcon(u, x, y) {
     if (id === 'warpPocket') {
       for (let k = 0; k < 3; k++) { ctx.strokeStyle = `rgba(176,125,255,${0.9 - k * 0.25})`; ctx.lineWidth = 3; ctx.beginPath(); ctx.ellipse(x, y + 4, 38 - k * 11, 16 - k * 4, 0, time * 3 + k, time * 3 + k + 4.5); ctx.stroke(); }
     } else {
-      const label = u.bonus ? '+$' + u.bonus / 1000 + 'K' : id === 'slotBoost' ? 'x1.5' : id === 'doubleSlot' ? 'x2' : '+2x';
-      fitText(label, x, y + 4, 38, 92, id === 'multPocket' ? '#06121f' : '#ffffff', 'center', '900', 10);
+      const label = u.bonus ? '+$' + u.bonus / 1000 + 'K' : id === 'slotBoost' ? 'x1.5' : id === 'doubleSlot' ? 'x2' : id === 'jackpotPocket' ? 'x5' : '+2x';
+      fitText(label, x, y + 4, 38, 92, u.bonus ? '#ffffff' : '#06121f', 'center', '900', 10);
     }
+  } else if (id === 'goldFever') {
+    [[-42, 16], [-14, -14], [14, 16], [42, -14]].forEach(([dx, dy]) => drawPeg({ x: x + dx, y: y + dy, r: 11, type: 'gold', base: 'x', flash: 0 }));
   } else if (id === 'goldRush') {
     [[-34, 14], [0, -16], [34, 14]].forEach(([dx, dy]) => drawPeg({ x: x + dx, y: y + dy, r: 11, type: 'gold', base: 'x', flash: 0 }));
-  } else if (id === 'bonanza') {
+  } else if (id === 'bonanza' || id === 'megaBonanza') {
     for (let k = 0; k < 5; k++) { rrect(x - 62 + k * 25, y + 4, 22, 34, 5); ctx.fillStyle = slotColor([100, 1000, 10000, 1000, 100][k]); ctx.fill(); }
-    text('+$$$', x, y - 22, 44, C.gold, 'center', '900', 16);
+    text(id === 'megaBonanza' ? '+$$$$' : '+$$$', x, y - 22, 44, C.gold, 'center', '900', 16);
   } else if (id === 'bigMult') {
     text('x16', x, y, 64, C.gold, 'center', '900', 22);
   }
@@ -1664,9 +1995,20 @@ function drawCards() {
   fitText(`${money(lastScore)} against ${money(lastGoal)}  ·  +${gemsEarned} gems (◆ ${gems})  ·  Next: level ${lvlOf(level)} round ${rndOf(level)}, goal ${money(goalFor(level))}, points x${lvlOf(level)}`, CX, 212, 28, W - 120, '#ffffff', 'center', '600');
   const locked = time - upgradeAt < CARD_LOCK;
   ctx.globalAlpha = locked ? 0.45 + 0.5 * (time - upgradeAt) / CARD_LOCK : 1;
-  offers.forEach((u, i) => {
-    const rar = RARITY[u.r];
-    const x = cardX(i), hov = i === hoverCard, y = CARD_Y + (hov ? -12 : 0);
+  offers.forEach((u, i) => drawCard(u, cardX(i), CARD_Y + (i === hoverCard ? -12 : 0), i === hoverCard, i));
+  ctx.globalAlpha = 1;
+  const on = rerolls > 0;
+  rrect(RR_X - RR_W / 2, RR_Y - RR_H / 2, RR_W, RR_H, RR_H / 2);
+  ctx.fillStyle = on ? (hoverReroll ? '#145a6b' : '#0c3442') : 'rgba(255,255,255,0.05)'; ctx.fill();
+  ctx.lineWidth = 3; ctx.strokeStyle = on ? (hoverReroll ? C.gold : C.teal) : 'rgba(255,255,255,0.15)'; ctx.stroke();
+  text(on ? `↻  NEW CARDS${rerolls > 1 ? ' x' + rerolls : ''}  (press R)` : 'no new cards left', RR_X, RR_Y + 1, 26, on ? '#ffffff' : 'rgba(255,255,255,0.35)', 'center', '800');
+  button('spin', 'SPIN THE PERK WHEEL  (press W)', CX + 30, RR_Y - RR_H / 2, RR_W, RR_H, C.gold, !locked, 26);
+  text('or', CX, RR_Y + 1, 22, 'rgba(255,255,255,0.55)', 'center', '700');
+  text('★ common   ★★ rare   ★★★ very rare   ★★★★ ultra rare   ★★★★★ legendary', CX, RR_Y + 64, 20, 'rgba(255,255,255,0.5)', 'center', '600');
+}
+const RARITY_BAD = { stars: '!  !  !', name: 'WATCH OUT', color: STEAL_RED, bg: '#4a0812' };
+function drawCard(u, x, y, hov, i) {   // i < 0: no "press N" line (the card list)
+    const rar = RARITY[u.r] || RARITY_BAD;
     rrect(x, y, CARD_W, CARD_H, 26);
     const g = ctx.createLinearGradient(0, y, 0, y + CARD_H);
     g.addColorStop(0, rar.bg); g.addColorStop(1, '#071722');
@@ -1681,28 +2023,26 @@ function drawCards() {
     drawIcon(u, x + CARD_W / 2, y + 148);
     fitText(u.name, x + CARD_W / 2, y + 260, 36, CARD_W - 30, '#ffffff', 'center', '900');
     wrap(u.desc, x + CARD_W / 2, y + 305, 22, CARD_W - 44, 'rgba(255,255,255,0.82)', 29);
-    const how = u.place ? (u.count ? `you place ${u.count}` : 'you place it') : 'added now';
-    text(how, x + CARD_W / 2, y + CARD_H - 50, 20, u.place ? C.gold : C.teal, 'center', '800');
-    if (!LITE) text(`press ${i + 1}`, x + CARD_W / 2, y + CARD_H - 22, 18, 'rgba(255,255,255,0.45)', 'center', '600');
-  });
-  ctx.globalAlpha = 1;
-  const on = rerolls > 0;
-  rrect(CX - RR_W / 2, RR_Y - RR_H / 2, RR_W, RR_H, RR_H / 2);
-  ctx.fillStyle = on ? (hoverReroll ? '#145a6b' : '#0c3442') : 'rgba(255,255,255,0.05)'; ctx.fill();
-  ctx.lineWidth = 3; ctx.strokeStyle = on ? (hoverReroll ? C.gold : C.teal) : 'rgba(255,255,255,0.15)'; ctx.stroke();
-  text(on ? '↻  NEW CARDS  (press R)' : 'no new cards left', CX, RR_Y + 1, 26, on ? '#ffffff' : 'rgba(255,255,255,0.35)', 'center', '800');
-  text('★ common   ★★ rare   ★★★ very rare   ★★★★ ultra rare   ★★★★★ legendary', CX, RR_Y + 64, 20, 'rgba(255,255,255,0.5)', 'center', '600');
+    const how = u.id === 'stealer' ? 'happens by itself' : u.place ? (u.count ? `you place ${u.count}` : 'you place it') : 'added now';
+    text(how, x + CARD_W / 2, y + CARD_H - 50, 20, u.id === 'stealer' ? STEAL_RED : u.place ? C.gold : C.teal, 'center', '800');
+    if (!LITE && i >= 0) text(`press ${i + 1}`, x + CARD_W / 2, y + CARD_H - 22, 18, 'rgba(255,255,255,0.45)', 'center', '600');
 }
 
 // ---------- Death Match wheel ----------
 const WHEEL_COLORS = ['#ff8a3d', '#7a2bd6', C.pink, '#0f8f86', '#d9a400', '#b0206a', '#ff8a3d', '#3d4fd6'];
 function drawWheel() {
   ctx.fillStyle = 'rgba(3,10,18,0.86)'; ctx.fillRect(0, 0, W, H);
-  const wx = CX, wy = 585, r = 300, first = wheel.first;
-  text('DEATH MATCH', CX, 100, 96, C.pink, 'center', '900', 34);
-  fitText(first ? `All 10 levels cleared!  Spin for a legendary prize. Each round, beat your last round by half again. No continues.`
-                : `${lvlName(level - 1)} cleared with ${money(lastScore)}  ·  next goal ${money(goalNow(level))} (beat your last round by half again)  ·  spin for a prize`,
-    CX, 180, 30, W - 160, '#ffffff', 'center', '600');
+  const wx = CX, wy = 585, r = 300, first = wheel.first, pk = wheel.perk, cols = pk ? PERK_LEVEL_COLORS[wheel.lvl] : WHEEL_COLORS;
+  if (pk) {
+    text('PERK WHEEL', CX, 100, 96, C.gold, 'center', '900', 34);
+    const sub = ['Watch out for the Point Stealer!' + (perk('shield') ? '  (Your shield halves it.)' : ''), 'Bigger prizes and no Point Stealer.', 'Legendary prizes and a shot at the JACKPOT DROP!'][wheel.lvl];
+    fitText(`LEVEL ${wheel.lvl + 1}:  ${sub}${!wheel.spinning && wheel.result < 0 ? '  Pick a level on the right, then spin.' : ''}`, CX, 180, 30, W - 160, '#ffffff', 'center', '600');
+  } else {
+    text('DEATH MATCH', CX, 100, 96, C.pink, 'center', '900', 34);
+    fitText(first ? `All 10 levels cleared!  Spin for a legendary prize. Each round, beat your last round by half again. No continues.`
+                  : `${lvlName(level - 1)} cleared with ${money(lastScore)}  ·  next goal ${money(goalNow(level))} (beat your last round by half again)  ·  spin for a prize`,
+      CX, 180, 30, W - 160, '#ffffff', 'center', '600');
+  }
   // wheel
   ctx.save(); ctx.translate(wx, wy);
   ctx.shadowColor = '#ff8a3d'; ctx.shadowBlur = 40;
@@ -1711,15 +2051,15 @@ function drawWheel() {
   for (let i = 0; i < WHEEL.length; i++) {
     const c = wheel.rot + i * WSEG - Math.PI / 2, won = wheel.result === i;
     ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, r, c - WSEG / 2, c + WSEG / 2); ctx.closePath();
-    ctx.fillStyle = WHEEL_COLORS[i]; ctx.fill();
+    ctx.fillStyle = cols[i]; ctx.fill();
     if (won) { ctx.globalAlpha = 0.35 + 0.25 * Math.sin(time * 8); ctx.fillStyle = '#ffffff'; ctx.fill(); ctx.globalAlpha = 1; }
     ctx.lineWidth = 4; ctx.strokeStyle = '#ffe2b0'; ctx.stroke();
     // labels on the left half are turned round so they never read upside down
     const flip = Math.cos(c) < 0, lx = flip ? -r * 0.6 : r * 0.6;
     ctx.save(); ctx.rotate(flip ? c + Math.PI : c);
     const [a, b] = wheel.list[i].wheel.split('|');
-    fitText(a, lx, -16, 30, r * 0.62, '#ffffff', 'center', '900', 6);
-    fitText(b, lx, 18, 30, r * 0.62, '#ffffff', 'center', '900', 6);
+    if (b) { fitText(a, lx, -16, 30, r * 0.62, '#ffffff', 'center', '900', 6); fitText(b, lx, 18, 30, r * 0.62, '#ffffff', 'center', '900', 6); }
+    else fitText(a, lx, 0, 30, r * 0.62, '#ffffff', 'center', '900', 6);
     ctx.restore();
   }
   // studs round the rim
@@ -1729,8 +2069,8 @@ function drawWheel() {
   }
   ctx.beginPath(); ctx.arc(0, 0, 62, 0, Math.PI * 2); ctx.fillStyle = '#071722'; ctx.fill();
   ctx.lineWidth = 5; ctx.strokeStyle = C.gold; ctx.stroke();
-  text('★★★★★', 0, -12, 18, '#ff8a3d', 'center', '900', 8);
-  text('LEGENDARY', 0, 16, 15, '#ff8a3d', 'center', '800');
+  if (pk) { text('PERK', 0, -12, 22, C.gold, 'center', '900', 8); text('WHEEL', 0, 14, 22, C.gold, 'center', '900', 8); }
+  else { text('★★★★★', 0, -12, 18, '#ff8a3d', 'center', '900', 8); text('LEGENDARY', 0, 16, 15, '#ff8a3d', 'center', '800'); }
   ctx.restore();
   // pointer at the top
   ctx.beginPath(); ctx.moveTo(wx - 30, wy - r - 50); ctx.lineTo(wx + 30, wy - r - 50); ctx.lineTo(wx, wy - r + 14); ctx.closePath();
@@ -1738,16 +2078,30 @@ function drawWheel() {
   ctx.lineWidth = 4; ctx.strokeStyle = C.gold; ctx.stroke();
   // prize, or the prompt
   if (wheel.result >= 0) {
-    const u = wheel.prize;
-    rrect(CX - 520, 915, 1040, 140, 26); ctx.fillStyle = '#4a2108'; ctx.fill();
-    ctx.lineWidth = 4; ctx.strokeStyle = '#ff8a3d'; ctx.shadowColor = '#ff8a3d'; ctx.shadowBlur = 24; ctx.stroke(); ctx.shadowBlur = 0;
-    fitText(`YOU WON: ${u.name.toUpperCase()}`, CX, 952, 44, 980, C.gold, 'center', '900', 16);
+    const u = wheel.prize, bad = u.id === 'stealer', edge = bad ? STEAL_RED : '#ff8a3d';
+    rrect(CX - 520, 915, 1040, 140, 26); ctx.fillStyle = bad ? '#4a0812' : '#4a2108'; ctx.fill();
+    ctx.lineWidth = 4; ctx.strokeStyle = edge; ctx.shadowColor = edge; ctx.shadowBlur = 24; ctx.stroke(); ctx.shadowBlur = 0;
+    fitText(bad ? 'UH OH: POINT STEALER!' : `YOU WON: ${u.name.toUpperCase()}`, CX, 952, 44, 980, bad ? '#ff8a9a' : C.gold, 'center', '900', 16);
     fitText(u.desc, CX, 996, 26, 980, '#ffffff', 'center', '600');
     if (time - wheel.doneAt > 0.8 && Math.sin(time * 4) > -0.3)
-      text(u.place ? 'Click or press Space to place it' : 'Click or press Space to claim it and play', CX, 1033, 22, '#ff8a3d', 'center', '800');
+      text(u.place ? 'Click or press Space to place it' : bad ? 'Click or press Space to play on' : 'Click or press Space to claim it and play', CX, 1033, 22, edge, 'center', '800');
   } else if (!wheel.spinning && Math.sin(time * 4) > -0.3) {
-    text('Click or press Space to spin', CX, 965, 46, C.gold, 'center', '800', 20);
+    text(pk && PERK_COST[wheel.lvl] ? `Click or press Space to spin  (◆ ${PERK_COST[wheel.lvl]} gems)` : 'Click or press Space to spin', CX, 965, 46, C.gold, 'center', '800', 20);
   }
+  if (pk) for (let i = 0; i < 3; i++) {   // the three levels, on the right
+    const x = 1290, y = 300 + i * 140, w = 330, h = 120, sel = wheel.lvl === i, open = !wheel.spinning && wheel.result < 0, can = gems >= PERK_COST[i];
+    if (!open && !sel) ctx.globalAlpha = 0.35;
+    rrect(x, y, w, h, 20); ctx.fillStyle = sel ? '#3a2f10' : '#0c3442'; ctx.fill();
+    ctx.lineWidth = sel ? 5 : 3; ctx.strokeStyle = sel ? C.gold : can ? C.teal : 'rgba(255,255,255,0.2)';
+    ctx.shadowColor = C.gold; ctx.shadowBlur = sel ? 24 : 0; ctx.stroke(); ctx.shadowBlur = 0;
+    text(`LEVEL ${i + 1}${!LITE && open ? `  (press ${i + 1})` : ''}`, x + w / 2, y + 30, 28, sel ? C.gold : '#ffffff', 'center', '900');
+    if (PERK_COST[i]) { drawGemIcon(x + w / 2 - 34, y + 66, 15); text(String(PERK_COST[i]), x + w / 2 - 12, y + 66, 30, can ? '#ffffff' : 'rgba(255,255,255,0.4)', 'left', '900'); }
+    else text('FREE', x + w / 2, y + 66, 30, C.teal, 'center', '900');
+    text(PERK_LEVEL_INFO[i], x + w / 2, y + 98, 19, i === 0 ? '#ff8a9a' : 'rgba(255,255,255,0.7)', 'center', '700');
+    ctx.globalAlpha = 1;
+    if (open && can) btns.push({ id: 'plvl' + i, x, y, w, h });
+  }
+  if (pk && !wheel.spinning && wheel.result < 0) button('wheelBack', '←  BACK TO THE CARDS  (press B)', 40, H - 104, 470, 64, C.teal, true, 24);
 }
 
 // ---------- Screens ----------
@@ -1760,9 +2114,13 @@ function drawScreens() {
     text('DROP', CX, 430 + bob, 180, C.gold, 'center', '900', 40);
     text('Drop chips, clone them on pink, double them on gold.', CX, 570, 38, '#ffffff', 'center', '600');
     text('Score on every bounce, beat each round\'s goal, then pick an upgrade and build your board.', CX, 620, 30, 'rgba(255,255,255,0.75)', 'center', '500');
-    if (Math.sin(time * 4) > -0.3) text('Click or press Space to play', CX, 730, 44, C.gold, 'center', '800', 20);
-    text('Aim with the mouse or arrow keys  ·  click or Space drops a chip, keep clicking for more', CX, 810, 26, 'rgba(255,255,255,0.6)', 'center', '500');
-    if (best > 0 || gems > 0) text(`Best run: ${money(best)}  ·  ${'reached ' + lvlName(Math.max(1, bestLevel)).toLowerCase()}  ·  ◆ ${gems} gems`, CX, 870, 28, 'rgba(255,255,255,0.7)', 'center', '600');
+    const bw = 320, gp = 30, bx = CX - (4 * bw + 3 * gp) / 2;
+    button('play', 'PLAY', bx, 700, bw, 80, C.gold, true, 40);
+    button('tut', 'HOW TO PLAY', bx + (bw + gp), 700, bw, 80, C.teal, true, 30);
+    button('cards', 'ALL CARDS', bx + 2 * (bw + gp), 700, bw, 80, C.violet, true, 30);
+    button('shop', 'GEM SHOP', bx + 3 * (bw + gp), 700, bw, 80, '#3fd8ff', true, 30);
+    if (!LITE) text('Space play  ·  H how to play  ·  C all cards  ·  G gem shop', CX, 820, 24, 'rgba(255,255,255,0.55)', 'center', '600');
+    if (best > 0) text(`Best run: ${money(best)}  ·  ${'reached ' + lvlName(Math.max(1, bestLevel)).toLowerCase()}`, CX, 890, 28, 'rgba(255,255,255,0.7)', 'center', '600');
   } else if (state === 'over') {
     overlay();
     const dm = inDeathMatch(level);
@@ -1771,7 +2129,8 @@ function drawScreens() {
     text(money(total), CX, 470, 140, '#ffffff', 'center', '900', 30);
     text('run total', CX, 555, 30, 'rgba(255,255,255,0.6)', 'center', '600');
     text(`Best single drop: ${money(runBestDrop)}`, CX, 620, 34, C.teal, 'center', '700');
-    if (newBest) text('NEW RECORD!', CX, 695, 60, C.gold, 'center', '900', 26);
+    if (overRank >= 0) fitText(`${newBest ? 'NEW RECORD!  ' : ''}${runEntry.name.toUpperCase()}: #${overRank + 1} ON THE LEADERBOARD`, CX, 695, 44, W - 200, C.gold, 'center', '900', 20);
+    else if (newBest) text('NEW RECORD!', CX, 695, 60, C.gold, 'center', '900', 26);
     else text('Best run: ' + money(best), CX, 695, 38, 'rgba(255,255,255,0.7)', 'center', '600');
     const cost = continueCost(), can = canContinue(), hov = overContinueHover();
     rrect(CX - CONT_W / 2, CONT_Y - CONT_H / 2, CONT_W, CONT_H, CONT_H / 2);
@@ -1780,8 +2139,273 @@ function drawScreens() {
     fitText(can ? `CONTINUE: FULL STACK (${fullStack().length} CHIPS) FOR ◆ ${cost} GEMS  (press C)` : dm ? 'No continues in the Death Match' : `A full stack costs ◆ ${cost} gems  ·  you have ${gems}`,
       CX, CONT_Y + 1, can ? 28 : 24, CONT_W - 50, can ? '#ffffff' : 'rgba(255,255,255,0.4)', 'center', '800');
     if (time - overAt > 1.0 && Math.sin(time * 4) > -0.3) text(can ? 'or press Space to start a new run' : 'Click or press Space to play again', CX, 885, can ? 30 : 42, C.gold, 'center', '800', 20);
+    button('shop', 'GEM SHOP  (press G)', CX - 420, 950, 400, 64, '#3fd8ff', true, 26);
+    button('board', 'LEADERBOARD  (press L)', CX + 20, 950, 400, 64, C.pink, true, 26);
   } else if (state === 'upgrade') drawCards();
   else if (state === 'wheel') drawWheel();
+  else if (state === 'shop') drawShop();
+  else if (state === 'board') drawLeaderboard();
+  else if (state === 'tut') drawTut();
+  else if (state === 'name') drawNameScreen();
+  else if (state === 'cards') drawCatalog();
+  else if (state === 'jackpot') drawJackpot();
+}
+
+// ---------- Buttons ----------
+// Screens add their buttons as they draw; a click or tap is matched against last frame's buttons
+let btns = [];
+function button(id, label, x, y, w, h, color = C.teal, on = true, size = 28) {
+  const hov = on && !LITE && mx >= x && mx <= x + w && my >= y && my <= y + h;
+  rrect(x, y, w, h, h / 2);
+  ctx.fillStyle = on ? (hov ? '#145a6b' : '#0c3442') : 'rgba(255,255,255,0.05)'; ctx.fill();
+  ctx.lineWidth = 3; ctx.strokeStyle = on ? (hov ? '#ffffff' : color) : 'rgba(255,255,255,0.15)'; ctx.stroke();
+  fitText(label, x + w / 2, y + h / 2 + 1, size, w - 34, on ? '#ffffff' : 'rgba(255,255,255,0.35)', 'center', '800');
+  if (on) btns.push({ id, x, y, w, h });
+}
+function btnAt(x, y) {
+  for (let i = btns.length - 1; i >= 0; i--) { const b = btns[i]; if (x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) return b.id; }
+  return null;
+}
+
+// ---------- Gems counter (top right, always on screen) ----------
+function drawGemIcon(x, y, r) {
+  ctx.beginPath();
+  ctx.moveTo(x - r, y - r * 0.35); ctx.lineTo(x - r * 0.5, y - r * 0.85); ctx.lineTo(x + r * 0.5, y - r * 0.85); ctx.lineTo(x + r, y - r * 0.35); ctx.lineTo(x, y + r); ctx.closePath();
+  const g = ctx.createLinearGradient(x, y - r, x, y + r);
+  g.addColorStop(0, '#d8fdff'); g.addColorStop(0.45, '#3fd8ff'); g.addColorStop(1, '#1462c9');
+  ctx.fillStyle = g; ctx.fill();
+  ctx.lineJoin = 'round'; ctx.lineWidth = Math.max(1.5, r * 0.08); ctx.strokeStyle = '#e8feff'; ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(x - r, y - r * 0.35); ctx.lineTo(x + r, y - r * 0.35);
+  ctx.moveTo(x - r * 0.5, y - r * 0.85); ctx.lineTo(x - r * 0.22, y - r * 0.35); ctx.lineTo(x, y + r); ctx.lineTo(x + r * 0.22, y - r * 0.35); ctx.lineTo(x + r * 0.5, y - r * 0.85);
+  ctx.lineWidth = Math.max(1, r * 0.05); ctx.strokeStyle = 'rgba(255,255,255,0.6)'; ctx.stroke(); ctx.lineJoin = 'miter';
+}
+function drawGems() {
+  const x = 1640, y = 20, w = 250, h = 64, f = gemFlash;
+  rrect(x, y, w, h, h / 2); ctx.fillStyle = '#06202c'; ctx.fill();
+  ctx.lineWidth = 3; ctx.strokeStyle = f > 0.05 ? '#ffffff' : '#3fd8ff'; ctx.shadowColor = '#3fd8ff'; ctx.shadowBlur = 10 + 30 * f; ctx.stroke(); ctx.shadowBlur = 0;
+  drawGemIcon(x + 40, y + h / 2 + 2, 21 * (1 + 0.3 * f));
+  fitText(String(gems), x + 74, y + h / 2 + 1, 38, 92, '#ffffff', 'left', '900');
+  text('GEMS', x + w - 22, y + h / 2 + 2, 18, '#8fe9ff', 'right', '800');
+}
+
+// ---------- Gem shop ----------
+const SH_W = 440, SH_H = 270, SH_GAP = 40, SH_Y = 250;
+function drawShop() {
+  ctx.fillStyle = 'rgba(3,10,18,0.9)'; ctx.fillRect(0, 0, W, H);
+  text('GEM SHOP', CX, 120, 86, '#3fd8ff', 'center', '900', 30);
+  text('Perks are yours for good. They start with your next run.', CX, 196, 30, 'rgba(255,255,255,0.75)', 'center', '600');
+  SHOP.forEach((it, i) => {
+    const x = CX - (3 * SH_W + 2 * SH_GAP) / 2 + (i % 3) * (SH_W + SH_GAP), y = SH_Y + ((i / 3) | 0) * (SH_H + SH_GAP);
+    const lvl = perk(it.id), max = lvl >= it.costs.length, cost = max ? 0 : it.costs[lvl], can = !max && gems >= cost;
+    const hov = can && !LITE && mx >= x && mx <= x + SH_W && my >= y && my <= y + SH_H, fl = i === shopFlashI ? Math.max(0, 1 - (time - shopFlashT) / 0.8) : 0;
+    rrect(x, y + (hov ? -8 : 0), SH_W, SH_H, 24);
+    const g = ctx.createLinearGradient(0, y, 0, y + SH_H); g.addColorStop(0, max ? '#3a2f10' : '#103a4d'); g.addColorStop(1, '#071722');
+    ctx.fillStyle = g; ctx.fill();
+    ctx.lineWidth = hov ? 5 : 3; ctx.strokeStyle = fl > 0 ? '#ffffff' : max ? C.gold : can ? (hov ? '#ffffff' : '#3fd8ff') : 'rgba(255,255,255,0.2)';
+    ctx.shadowColor = max ? C.gold : '#3fd8ff'; ctx.shadowBlur = hov || fl > 0 ? 26 + 30 * fl : 0; ctx.stroke(); ctx.shadowBlur = 0;
+    const yy = y + (hov ? -8 : 0);
+    fitText(it.name, x + SH_W / 2, yy + 46, 36, SH_W - 40, '#ffffff', 'center', '900');
+    wrap(it.desc, x + SH_W / 2, yy + 96, 24, SH_W - 60, 'rgba(255,255,255,0.8)', 31);
+    if (it.costs.length > 1) for (let k = 0; k < it.costs.length; k++) {
+      ctx.beginPath(); ctx.arc(x + SH_W / 2 + (k - (it.costs.length - 1) / 2) * 30, yy + 172, 9, 0, Math.PI * 2);
+      ctx.fillStyle = k < lvl ? C.gold : 'rgba(255,255,255,0.12)'; ctx.fill();
+      ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(255,197,61,0.7)'; ctx.stroke();
+    }
+    if (max) text(it.costs.length > 1 ? 'MAXED OUT' : 'OWNED', x + SH_W / 2, yy + 226, 30, C.gold, 'center', '900', 10);
+    else {
+      drawGemIcon(x + SH_W / 2 - 52, yy + 228, 17);
+      text(String(cost), x + SH_W / 2 - 26, yy + 228, 34, can ? '#ffffff' : 'rgba(255,255,255,0.4)', 'left', '900');
+      if (!LITE) text(`press ${i + 1}`, x + SH_W - 24, yy + 246, 17, 'rgba(255,255,255,0.4)', 'right', '600');
+      if (!can) text(`need ${cost - gems} more`, x + 24, yy + 246, 17, 'rgba(255,255,255,0.4)', 'left', '600');
+    }
+    if (can) btns.push({ id: 'buy' + i, x, y, w: SH_W, h: SH_H });
+  });
+  button('back', 'BACK  (press B)', CX - 200, 900, 400, 70, C.teal, true, 28);
+}
+
+// ---------- All the cards (user, 2026-12-10): every card as it looks, 10 to a page ----------
+const onPerk = id => PERK_LEVELS.some(l => l.some(p => p.id === id));
+const CATALOG = UPGRADES.slice().sort((a, b) => a.r - b.r).map(u => ({ u, tag: onPerk(u.id) ? 'ALSO ON THE PERK WHEEL' : '' }))
+  .concat(WHEEL.map(u => ({ u, tag: onPerk(u.id) ? 'DEATH MATCH + PERK WHEEL' : 'DEATH MATCH WHEEL ONLY' })),
+    [{ u: STEALER, tag: 'PERK WHEEL LEVEL 1 ONLY' }, { u: JACKPOT_DROP, tag: 'PERK WHEEL LEVEL 3 ONLY' }]);
+const CAT_PER = 10, CAT_K = 0.7;
+let catPage = 0;
+const catPages = () => Math.ceil(CATALOG.length / CAT_PER);
+function drawCatalog() {
+  ctx.fillStyle = 'rgba(3,10,18,0.92)'; ctx.fillRect(0, 0, W, H);
+  text('ALL THE CARDS', CX, 92, 72, C.gold, 'center', '900', 26);
+  text(`Page ${catPage + 1} of ${catPages()}  ·  ★ common  ★★ rare  ★★★ very rare  ★★★★ ultra rare  ★★★★★ legendary`, CX, 152, 24, 'rgba(255,255,255,0.7)', 'center', '600');
+  const cw = CARD_W * CAT_K, ch = CARD_H * CAT_K, gap = 28, x0 = CX - (5 * cw + 4 * gap) / 2;
+  CATALOG.slice(catPage * CAT_PER, catPage * CAT_PER + CAT_PER).forEach(({ u, tag }, i) => {
+    const x = x0 + (i % 5) * (cw + gap), y = 205 + ((i / 5) | 0) * (ch + 46);
+    ctx.save(); ctx.translate(x, y); ctx.scale(CAT_K, CAT_K); drawCard(u, 0, 0, false, -1); ctx.restore();
+    if (tag) fitText(tag, x + cw / 2, y + ch + 18, 17, cw, u.id === 'stealer' ? STEAL_RED : tag.startsWith('DEATH') ? C.pink : '#8fe9ff', 'center', '800');
+  });
+  if (catPage > 0) button('catPrev', '←  PREVIOUS', CX - 640, 936, 300, 64, C.teal, true, 26);
+  button('back', 'BACK  (press B)', CX - 200, 936, 400, 64, C.teal, true, 26);
+  if (catPage < catPages() - 1) button('catNext', 'NEXT  →', CX + 340, 936, 300, 64, C.gold, true, 26);
+}
+
+// ---------- Leaderboard ----------
+function drawLeaderboard() {
+  ctx.fillStyle = 'rgba(3,10,18,0.9)'; ctx.fillRect(0, 0, W, H);
+  text('LEADERBOARD', CX, 120, 86, C.pink, 'center', '900', 30);
+  text('The 10 best games on this device', CX, 196, 30, 'rgba(255,255,255,0.75)', 'center', '600');
+  box(CX - 660, 240, 1320, 630, null);
+  const cR = CX - 600, cN = CX - 530, cT = CX + 160, cL = CX + 210, cD = CX + 610;
+  text('#', cR, 285, 22, C.gold, 'left', '800'); text('NAME', cN, 285, 22, C.gold, 'left', '800');
+  text('RUN TOTAL', cT, 285, 22, C.gold, 'right', '800'); text('REACHED', cL, 285, 22, C.gold, 'left', '800'); text('DATE', cD, 285, 22, C.gold, 'right', '800');
+  ctx.fillStyle = 'rgba(255,197,61,0.35)'; ctx.fillRect(CX - 620, 308, 1240, 2);
+  if (!board.length) text('No games yet. Play one!', CX, 560, 36, 'rgba(255,255,255,0.5)', 'center', '700');
+  board.forEach((e, i) => {
+    const y = 345 + i * 52, mine = runEntry && e.id === runEntry.id;
+    if (mine) { rrect(CX - 630, y - 24, 1260, 48, 12); ctx.fillStyle = 'rgba(255,197,61,0.16)'; ctx.fill(); }
+    const col = i === 0 ? C.gold : '#ffffff';
+    text(String(i + 1), cR, y, 30, col, 'left', '900');
+    fitText(e.name, cN, y, 30, 380, col, 'left', '800');
+    fitText(money(e.total), cT, y, 30, 300, col, 'right', '900');
+    fitText(reachedName(e.reached), cL, y, 26, 250, 'rgba(255,255,255,0.75)', 'left', '600');
+    text(e.date, cD, y, 24, 'rgba(255,255,255,0.6)', 'right', '600');
+  });
+  button('back', 'BACK  (press B)', CX - 200, 900, 400, 70, C.teal, true, 28);
+}
+
+// ---------- How to play ----------
+const TUT = [
+  { title: 'DROP YOUR CHIPS', lines: () => [
+      LITE ? 'Tap where you want a chip to drop. Keep tapping to drop more.' : 'Aim with the mouse or arrow keys, then click or press Space to drop a chip. Keep going to drop more.',
+      'Every peg a chip bounces off pays a little. The pocket it lands in at the bottom pays the most.',
+      'The pockets pay $100 up to $10,000 in the middle. The two $0 pockets pay nothing.'],
+    art(x, y) {
+      for (let r = 0; r < 3; r++) for (let c = 0; c < 6 + r; c++) drawPeg({ x: x + (c - (5 + r) / 2) * 56, y: y - 60 + r * 46, r: PR, type: r === 1 && c === 3 ? 'gold' : 'normal', base: 'normal', flash: 0, used: false });
+      drawChip(x - 28, y - 112, CHIP_COLORS[0], '', 1, time * 2, 20);
+      [100, 1000, 10000, 1000, 100].forEach((v, i) => {
+        rrect(x - 290 + i * 118, y + 92, 108, 52, 10); ctx.fillStyle = slotColor(v); ctx.fill();
+        fitText(money(v), x - 236 + i * 118, y + 119, 26, 98, '#06121f', 'center', '900');
+      });
+    } },
+  { title: 'WHAT EACH PEG IS WORTH', artY: 335, linesY: 735, lines: () => [
+      'Every amount is multiplied by the chip\'s value and the round multiplier (x1 in level 1, x2 in level 2...). A lit row doubles its pegs again.',
+      'Example: in level 2 (x2), a golden chip (x3) that has hit a gold peg (x2) earns $10 x 3 x 2 x 2 = $120 a bounce, and $12,000 in a $1,000 pocket.'],
+    art(x, y) {
+      const rows = [['normal', 'Plain peg', '$10 every bounce'], ['gold', 'Gold peg', '$10, and doubles the chip (up to x8)'],
+        ['midas', 'Midas peg', '$10, and turns the chip golden: x3'], ['ring', 'Bonus ring', '$10, plus a $100 bonus'],
+        ['pink', 'Pink peg', '$10, and copies the chip, value and all'], ['bouncy', 'Bouncy peg or wall', '$50 a hit, and flings the chip'],
+        ['magnet', 'Magnet peg', '$10, and pulls chips toward it'], ['w:guide', 'Guide or pink wall', 'No points: they steer or copy chips']];
+      rows.forEach(([k, name, what], i) => {
+        const cx = x - 680 + (i % 2) * 700, cy = y - 20 + ((i / 2) | 0) * 98;
+        ctx.save(); ctx.translate(cx + 40, cy); ctx.scale(2.6, 2.6); ctx.translate(-(cx + 40), -cy);
+        if (k.startsWith('w:')) drawStick(demoStick(cx + 40, cy, -0.7, 'guide', 13));
+        else drawPeg({ x: cx + 40, y: cy, r: PR, type: k, base: k, flash: 0, used: false });
+        ctx.restore();
+        text(name, cx + 95, cy - 17, 30, C.gold, 'left', '900');
+        fitText(what, cx + 95, cy + 20, 25, 580, '#ffffff', 'left', '600');
+      });
+    } },
+  { title: 'BEAT THE GOAL', lines: () => [
+      'Each round has a money goal. Drop your whole stack of chips to reach it.',
+      'Reach the goal and you clear the round. Miss it and the game is over.',
+      'There are 10 levels of 4 rounds. The goals keep growing, and so does the round multiplier: x1 in level 1, x2 in level 2, and so on.',
+      'After level 10 comes the Death Match: endless rounds and no second chances.'],
+    art(x, y) {
+      box(x - 230, y - 120, 460, 230, 'LEVEL 1 · ROUND 1 GOAL', C.gold);
+      text('$1,000', x, y - 40, 60, '#ffffff', 'center', '900', 14);
+      const p = 0.5 + 0.5 * Math.sin(time * 1.5);
+      rrect(x - 190, y + 20, 380, 30, 15); ctx.fillStyle = 'rgba(255,255,255,0.08)'; ctx.fill();
+      rrect(x - 190, y + 20, Math.max(30, 380 * p), 30, 15); ctx.fillStyle = p > 0.97 ? C.gold : C.teal; ctx.fill();
+      text(p > 0.97 ? 'REACHED!' : Math.round(p * 100) + '%', x, y + 78, 24, p > 0.97 ? C.gold : 'rgba(255,255,255,0.7)', 'center', '800');
+    } },
+  { title: 'SPECIAL PEGS AND LIGHTS', lines: () => [
+      'Gold pegs double a chip. Pink pegs and pink walls make a copy of it. Rings pay a bonus.',
+      'Land a chip in all 9 pockets in one round and every pocket pays double. Do it again for x4.',
+      'The triangles on the side walls light up too: light both sides of a row and its pegs pay double.'],
+    art(x, y) {
+      const items = [['gold', 'doubles'], ['pink', 'copies'], ['ring', 'bonus'], ['w:clone', 'copies'], ['light', 'lights']];
+      items.forEach(([k, label], i) => {
+        const px = x + (i - 2) * 190, py = y - 20;
+        ctx.save(); ctx.translate(px, py); ctx.scale(3, 3); ctx.translate(-px, -py);
+        if (k === 'light') { ctx.beginPath(); ctx.moveTo(px - 12, py - 8); ctx.lineTo(px + 12, py - 8); ctx.lineTo(px, py + 9); ctx.closePath(); ctx.fillStyle = C.gold; ctx.fill(); }
+        else if (k.startsWith('w:')) drawStick(demoStick(px, py, -0.7, 'clone', 14));
+        else drawPeg({ x: px, y: py, r: PR, type: k, base: k, flash: 0, used: false });
+        ctx.restore();
+        text(label, px, y + 70, 28, 'rgba(255,255,255,0.85)', 'center', '700');
+      });
+    } },
+  { title: 'UPGRADES AND THE PERK WHEEL', artY: 365, linesY: 525, lines: () => [
+      'After each round you clear, pick 1 of 3 upgrade cards. Some you place on the board yourself.',
+      'More stars means rarer and stronger. Don\'t like the three? Take a free NEW CARDS. ALL CARDS on the title screen shows them all.',
+      'Or spin the Perk Wheel. Level 1 is free, but it has the Point Stealer: a red pocket that takes money away for a round.',
+      'Level 2 (10 gems): bigger prizes, no Stealer. Level 3 (25 gems): legendary prizes and the Jackpot Drop, where the middle pocket doubles your run total.'],
+    art(x, y) {
+      [1, 3, 5].forEach((r, i) => {
+        const cx = x - 360 + i * 175, rar = RARITY[r];
+        rrect(cx - 70, y - 110, 140, 200, 16); ctx.fillStyle = rar.bg; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = rar.color; ctx.stroke();
+        fitText(rar.stars, cx, y - 82, 22, 124, rar.color, 'center', '900');
+      });
+      text('or', x + 160, y - 10, 36, 'rgba(255,255,255,0.7)', 'center', '800');
+      for (let i = 0; i < 8; i++) {
+        const a = time * 0.6 + i * Math.PI / 4;
+        ctx.beginPath(); ctx.moveTo(x + 330, y - 10); ctx.arc(x + 330, y - 10, 100, a, a + Math.PI / 4); ctx.closePath();
+        ctx.fillStyle = PERK_COLORS[i]; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = '#ffe2b0'; ctx.stroke();
+      }
+      ctx.beginPath(); ctx.arc(x + 330, y - 10, 26, 0, Math.PI * 2); ctx.fillStyle = '#071722'; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = C.gold; ctx.stroke();
+    } },
+  { title: 'THE POINT STEALER', artY: 380, linesY: 545, lines: () => [
+      'A red pocket takes away exactly what it would have paid you. It only lasts one round.',
+      'Everything on that pocket counts: a $1,000 pocket with a $30,000 Bonanza takes $31,000, and a Double Pocket doubles that.',
+      'So do your chip and the round: a golden chip (x3) in level 3 (x3) takes 9 times the pocket. All 9 pockets lit doubles it again.',
+      'It never takes your round below $0, and a goal you already reached stays reached. The Stealer Shield in the Gem Shop halves it.'],
+    art(x, y) {
+      const pocket = (px, col, label, sub, txt) => {
+        rrect(px - 95, y - 45, 190, 90, 14); ctx.fillStyle = col; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(255,255,255,0.5)'; ctx.stroke();
+        fitText(label, px, y + 1, 36, 170, txt, 'center', '900');
+        text(sub, px, y + 75, 22, 'rgba(255,255,255,0.7)', 'center', '600');
+      };
+      pocket(x - 420, slotColor(1000), '$1,000', 'a $1,000 pocket', '#06121f');
+      text('+', x - 255, y, 50, '#ffffff', 'center', '900');
+      pocket(x - 90, slotColor(10000), '+$30,000', 'a Bonanza', '#06121f');
+      text('→', x + 85, y, 50, '#ffffff', 'center', '900');
+      pocket(x + 300, STEAL_RED, '-$31,000', 'turned red: it steals', '#ffffff');
+      drawChip(x + 300, y - 85 + 10 * Math.sin(time * 4), CHIP_COLORS[0], '', 1, time * 2, 20);
+    } },
+  { title: 'GEMS', lines: () => [
+      'Every round you clear earns gems: 1 in level 1, 2 in level 2, and so on. Gems are kept between games.',
+      'Missed a goal? Spend gems on a fresh stack of chips and keep going. Each retry costs twice the last one.',
+      'Spend gems in the Gem Shop on perks that last for good. When a game ends, see where you placed on the Leaderboard.'],
+    art(x, y) {
+      drawGemIcon(x, y - 10, 70 + 6 * Math.sin(time * 3));
+      for (let i = 0; i < 6; i++) {
+        const a = time + i * Math.PI / 3, rr = 120 + 10 * Math.sin(time * 4 + i);
+        ctx.globalAlpha = 0.5 + 0.5 * Math.sin(time * 5 + i); drawGemIcon(x + Math.cos(a) * rr * 1.6, y - 10 + Math.sin(a) * rr * 0.6, 14); ctx.globalAlpha = 1;
+      }
+    } },
+];
+function drawTut() {
+  ctx.fillStyle = 'rgba(3,10,18,0.92)'; ctx.fillRect(0, 0, W, H);
+  box(CX - 760, 100, 1520, 900, null);
+  const pg = TUT[tutPage], last = tutPage === TUT.length - 1;
+  text(`HOW TO PLAY  ·  ${tutPage + 1} OF ${TUT.length}`, CX, 150, 24, C.teal, 'center', '800');
+  text(pg.title, CX, 215, 62, C.gold, 'center', '900', 22);
+  pg.art(CX, pg.artY || 420);
+  let y = pg.linesY || 620;
+  ctx.font = `500 30px ${FONT}`;
+  for (const line of pg.lines()) {   // left-aligned paragraphs with a gold dot
+    const words = line.split(' '); let cur = '', first = true;
+    ctx.beginPath(); ctx.arc(CX - 650, y, 7, 0, Math.PI * 2); ctx.fillStyle = C.gold; ctx.fill();
+    for (const w of words) {
+      const t = cur ? cur + ' ' + w : w;
+      ctx.font = `500 30px ${FONT}`;
+      if (ctx.measureText(t).width > 1260 && cur) { text(cur, CX - 625, y, 30, '#ffffff', 'left', '500'); cur = w; y += 40; first = false; }
+      else cur = t;
+    }
+    if (cur) text(cur, CX - 625, y, 30, '#ffffff', 'left', '500');
+    y += 56;
+  }
+  for (let i = 0; i < TUT.length; i++) { ctx.beginPath(); ctx.arc(CX + (i - (TUT.length - 1) / 2) * 30, 952, 8, 0, Math.PI * 2); ctx.fillStyle = i === tutPage ? C.gold : 'rgba(255,255,255,0.2)'; ctx.fill(); }
+  if (tutPage > 0) button('tutBack', '←  BACK', CX - 720, 922, 260, 60, C.teal, true, 26);
+  button('tutNext', last ? (tutThen === 'play' ? "LET'S PLAY!" : 'DONE') : 'NEXT  →', CX + 460, 922, 260, 60, C.gold, true, 26);
+  if (!last) button('tutSkip', 'SKIP', CX + 560, 122, 160, 50, 'rgba(255,255,255,0.4)', true, 22);
 }
 
 // Upright phone: a "turn it sideways" screen, drawn straight in screen pixels
@@ -1811,7 +2435,7 @@ function frame(now) {
 }
 function drawFrame(now) {
   const dt = Math.min(0.05, (now - prev) / 1000); prev = now;
-  if (portrait()) { drawTurnPhone(now / 1000); return; }   // the game waits while the phone is upright
+  if (portrait()) { drawTurnPhone(now / 1000); placeNameBox(); return; }   // the game waits while the phone is upright
   update(dt);
   if (!layers || layers.w !== cv.width || layers.h !== cv.height) buildLayers();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -1827,7 +2451,10 @@ function drawFrame(now) {
   ctx.setTransform(scale, 0, 0, scale, offX, offY);
   drawLeft();
   drawRight();
+  btns = [];
   drawScreens();
+  drawGems();
+  placeNameBox();
 }
 slots = makeSlots();
 requestAnimationFrame(frame);
