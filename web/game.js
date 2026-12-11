@@ -208,7 +208,7 @@ const PERK_WHEEL = [['bonanza', 'BONANZA|'], ['doubleSlot', 'DOUBLE|POCKET'], ['
   ['goldenChip', 'GOLDEN|CHIP'], ['warpPocket', 'WARP|POCKET'], ['clonePegs3', '3 CLONE|PEGS'], ['multPocket', 'MULTIPLIER|POCKET']]
   .map(([id, w]) => ({ ...(id === 'stealer' ? STEALER : upgradeById[id]), wheel: w }));
 const PERK_COLORS = ['#0f8f86', '#3d4fd6', '#d0102c', '#d9a400', '#7a2bd6', '#ff8a3d', '#2f9f4f', '#b0206a'];
-// Perk Wheel levels (user, 2026-12-10): pay gems on each spin for a better wheel. Level 1 is free and has the
+// Perk Wheel levels (user, 2026-12-10): pay gems on each spin (25 / 50 / 75) for a better wheel. Level 1 has the
 // Point Stealer; the Stealer is on all three levels and takes x1, x2, x3 (user, 2026-12-10: it replaced +3 Chips
 // on level 2 and +5 Chips on level 3); level 3 has the Jackpot Drop.
 const JACKPOT_DROP = { id: 'jackpotDrop', r: 5, name: 'Jackpot Drop', desc: 'Drop one chip on the big Jackpot board. The middle pocket doubles your run total.' };
@@ -221,7 +221,7 @@ const PERK_LEVELS = [PERK_WHEEL,
 const PERK_LEVEL_COLORS = [PERK_COLORS,
   ['#0f8f86', '#c2187a', '#d9a400', '#3d4fd6', '#7a2bd6', '#d0102c', '#2f9f4f', '#b0206a'],
   ['#ff8a3d', '#c2187a', '#e0a800', '#0f8f86', '#7a2bd6', '#d0102c', '#d97a00', '#b0206a']];
-const PERK_COST = [0, 10, 25];
+const PERK_COST = [25, 50, 75];   // gems a spin, per level (user, 2026-12-10; was free / 10 / 25)
 const PERK_LEVEL_INFO = ['Stealer takes 20%', 'Bigger prizes · Stealer 40%', 'JACKPOT · Stealer 60%'];
 const STEAL_RED = '#ff2d4a';
 // What one chip in the red pocket takes: a share of this round's goal, 20% / 40% / 60% for a level 1 / 2 / 3 wheel
@@ -990,7 +990,7 @@ function pressBtn(id) {
   else if (id === 'tut') openTut('title');
   else if (id === 'shop' || id === 'board') openScreen(id);
   else if (id === 'back') closeScreen();
-  else if (id === 'spin') { if (time - upgradeAt >= CARD_LOCK) openPerkWheel(); }
+  else if (id === 'spin') { if (time - upgradeAt >= CARD_LOCK && gems >= PERK_COST[0]) openPerkWheel(); }
   else if (id.startsWith('plvl')) { if (wheel && wheel.perk && !wheel.spinning && wheel.result < 0) { const i = +id.slice(4); if (gems >= PERK_COST[i]) { wheel.lvl = i; wheel.list = PERK_LEVELS[i]; } } }
   else if (id === 'wheelBack') { state = 'upgrade'; wheel = null; }
   else if (id === 'tutBack') tutPage = Math.max(0, tutPage - 1);
@@ -2030,7 +2030,8 @@ function drawCards() {
   ctx.fillStyle = on ? (hoverReroll ? '#145a6b' : '#0c3442') : 'rgba(255,255,255,0.05)'; ctx.fill();
   ctx.lineWidth = 3; ctx.strokeStyle = on ? (hoverReroll ? C.gold : C.teal) : 'rgba(255,255,255,0.15)'; ctx.stroke();
   text(on ? `↻  NEW CARDS${rerolls > 1 ? ' x' + rerolls : ''}  (press R)` : 'no new cards left', RR_X, RR_Y + 1, 26, on ? '#ffffff' : 'rgba(255,255,255,0.35)', 'center', '800');
-  button('spin', 'SPIN THE PERK WHEEL  (press W)', CX + 30, RR_Y - RR_H / 2, RR_W, RR_H, C.gold, !locked, 26);
+  const canSpin = gems >= PERK_COST[0];   // even level 1 costs gems now
+  button('spin', canSpin ? `SPIN THE PERK WHEEL  (press W)` : `PERK WHEEL: NEEDS ${PERK_COST[0]} GEMS`, CX + 30, RR_Y - RR_H / 2, RR_W, RR_H, C.gold, !locked && canSpin, 26);
   text('or', CX, RR_Y + 1, 22, 'rgba(255,255,255,0.55)', 'center', '700');
   text('★ common   ★★ rare   ★★★ very rare   ★★★★ ultra rare   ★★★★★ legendary', CX, RR_Y + 64, 20, 'rgba(255,255,255,0.5)', 'center', '600');
 }
@@ -2367,8 +2368,8 @@ const TUT = [
   { title: 'UPGRADES AND THE PERK WHEEL', artY: 365, linesY: 525, lines: () => [
       'After each round you clear, pick 1 of 3 upgrade cards. Some you place on the board yourself.',
       'More stars means rarer and stronger. Don\'t like the three? Take a free NEW CARDS. ALL CARDS on the title screen shows them all.',
-      'Or spin the Perk Wheel. Level 1 is free. Every level has the Point Stealer: a red pocket that takes money away for a round.',
-      'Level 2 (10 gems): bigger prizes, a stronger Stealer. Level 3 (25 gems): legendary prizes and the Jackpot Drop (the middle pocket doubles your run total), the strongest Stealer.'],
+      'Or spin the Perk Wheel for gems: level 1 costs 25. Every level has the Point Stealer: a red pocket that takes money away for a round.',
+      'Level 2 (50 gems): bigger prizes, a stronger Stealer. Level 3 (75 gems): legendary prizes and the Jackpot Drop (the middle pocket doubles your run total), the strongest Stealer.'],
     art(x, y) {
       [1, 3, 5].forEach((r, i) => {
         const cx = x - 360 + i * 175, rar = RARITY[r];
