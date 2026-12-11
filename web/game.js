@@ -184,7 +184,7 @@ const UPGRADES = [
   { id: 'pocket10', r: 3, name: 'Pocket +$10,000', desc: 'Pick any pocket, even a $0 one. It pays $10,000 more.', place: 'slot', bonus: 10000 },
   { id: 'slotBoost', r: 1, name: 'Pocket Boost', desc: 'All a pocket pays goes x1.5, bonuses included. A $0 pocket becomes $500.', place: 'slot' },
   { id: 'doubleSlot', r: 2, name: 'Double Pocket', desc: 'Doubles all a pocket pays, bonuses included. A $0 pocket becomes $1,000.', place: 'slot' },
-  { id: 'bonanza', r: 3, name: 'Bonanza', desc: 'Every pocket pays $10,000 to $50,000 more, drawn when you take it.' },
+  { id: 'bonanza', r: 3, name: 'Bonanza', desc: 'Every pocket pays more: $10K to $50K in round 1, rising every round.' },
   { id: 'warpPocket', r: 3, name: 'Warp Pocket', desc: '5 chips a round warp up top, +1 multiplier each. Stack it: +5 warps, +1 more.', place: 'slot' },
   { id: 'multPocket', r: 3, name: 'Multiplier Pocket', desc: 'Each chip landing here adds +2 to the round multiplier for the rest of the round.', place: 'slot' },
   // other
@@ -193,20 +193,20 @@ const UPGRADES = [
 ];
 // Death Match wheel prizes: all legendary, only won on the wheel, never in the card draft
 const WHEEL = [
-  { id: 'megaBonanza', r: 5, wheel: 'MEGA|BONANZA', name: 'Mega Bonanza', desc: 'Every pocket pays $60,000 to $150,000 more, or more in later levels.' },
+  { id: 'megaBonanza', r: 5, wheel: 'MEGA|BONANZA', name: 'Mega Bonanza', desc: 'A double Bonanza: every pocket pays twice what a Bonanza would add this round.' },
   { id: 'chips5', r: 5, wheel: '+5|CHIPS', name: '+5 Chips', desc: 'Five more chips in your stack, every round.' },
   { id: 'jackpotPocket', r: 5, wheel: 'JACKPOT|POCKET', name: 'Jackpot Pocket', desc: 'Once per run. A pocket pays x5, bonuses included. A $0 one pays $5,000.', place: 'slot' },
   { id: 'cloneStorm', r: 5, wheel: 'CLONE|STORM', name: 'Clone Storm', desc: 'Place or swap three pink clone walls.', place: 'hole', count: 3 },
   { id: 'goldenStack', r: 5, wheel: 'GOLDEN|STACK', name: 'Golden Stack', desc: 'Two more golden chips at the bottom of your stack, every round.' },
   { id: 'midasTrio', r: 5, wheel: 'MIDAS|TRIO', name: 'Midas Trio', desc: 'Three Midas pegs: any chip that touches one turns golden.', place: 'peg', count: 3 },
   { id: 'goldFever', r: 5, wheel: 'GOLD|FEVER', name: 'Gold Fever', desc: 'Four more gold pegs appear on every drop.' },
-  { id: 'multSurge', r: 5, wheel: 'MULTIPLIER|SURGE', name: 'Multiplier Surge', desc: 'Every round starts with +5 on the round multiplier.' },
+  { id: 'multSurge', r: 5, wheel: 'MULTIPLIER|SURGE', name: 'Multiplier Surge', desc: 'Every round\'s starting multiplier is x5 for the rest of the game.' },
 ];
 const upgradeById = Object.fromEntries(UPGRADES.concat(WHEEL).map(u => [u.id, u]));
 // Perk Wheel (user, 2026-12-10): after a cleared round you can spin this instead of picking a card.
 // Good prizes, but one wedge is the Point Stealer: a random pocket turns red for the next round and
 // takes its amount away from your score instead of paying it.
-const STEALER = { id: 'stealer', r: 0, name: 'Point Stealer', desc: 'A pocket turns red for a round. Each chip there takes 20%, 40% or 60% of the goal (wheel level 1, 2, 3).' };
+const STEALER = { id: 'stealer', r: 0, name: 'Point Stealer', desc: 'A pocket turns red for a round. Each chip there takes 20% to 60% of the goal.' };
 const PERK_WHEEL = [['bonanza', 'BONANZA|'], ['doubleSlot', 'DOUBLE|POCKET'], ['stealer', 'POINT|STEALER'], ['extraChips3', '+3|CHIPS'],
   ['goldenChip', 'GOLDEN|CHIP'], ['warpPocket', 'WARP|POCKET'], ['clonePegs3', '3 CLONE|PEGS'], ['multPocket', 'MULTIPLIER|POCKET']]
   .map(([id, w]) => ({ ...(id === 'stealer' ? STEALER : upgradeById[id]), wheel: w }));
@@ -242,7 +242,7 @@ let slots = [], taken = {}, offers = [], placing = null, hoverCard = -1, hoverTa
 let chips = [], popups = [], parts = [], ripples = [], banner = null;
 let chipNo = 0, overAt = 0, time = 0, newBest = false, freePlay = false, chipsDropped = 0, lastDrop = -9, continues = 0, gemsEarned = 0;
 let gems = +(localStorage.getItem('pegdrop.gems') || 0);
-let multBonus = 0, wheel = null;   // Multiplier Surge; the Death Match wheel
+let multBonus = 1, wheel = null;   // Multiplier Surge (x5 each, user 2026-12-11; was +5); the Death Match wheel
 let gemFlash = 0;   // the gem counter at the top lights up when gems change
 function addGems(n) { gems += n; localStorage.setItem('pegdrop.gems', String(gems)); gemFlash = 1; }
 const loadJSON = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) || d; } catch { return d; } };
@@ -387,7 +387,7 @@ function newRun() {
   slots = makeSlots();
   level = 1; total = 0; chipsPerLevel = START_CHIPS + perk('chip'); goldCount = GOLD_START + perk('gold'); maxMult = 8;
   runId = Date.now(); runName = playerName; runEntry = null; usedFree = freePlay; overRank = -1;
-  taken = {}; specials = perk('golden') ? ['golden'] : []; lastPick = null; multBonus = 0; wheel = null; runBestDrop = 0; newBest = false; lastScore = 0; lastGoal = 0; continues = 0; gemsEarned = 0;
+  taken = {}; specials = perk('golden') ? ['golden'] : []; lastPick = null; multBonus = 1; wheel = null; runBestDrop = 0; newBest = false; lastScore = 0; lastGoal = 0; continues = 0; gemsEarned = 0;
   // Starting layout (user, 2026-12-09): the 4 starting walls form two funnels, a mirrored V of two walls
   // slanting inward with a one-peg gap at the bottom. Guide walls funnel up high, pink clone walls lower down.
   // Where each funnel sits is random. Plus one pink clone peg.
@@ -431,7 +431,7 @@ function closeScreen() { state = screenFrom === 'over' ? 'over' : 'title'; }
 
 function startLevel() {
   goal = goalNow(level);
-  roundScore = 0; goalHit = false; chipsDropped = 0; roundMult = lvlOf(level) + multBonus;   // the base multiplier is the level number (+ Multiplier Surge)
+  roundScore = 0; goalHit = false; chipsDropped = 0; roundMult = lvlOf(level) * multBonus;   // the base multiplier is the level number (x5 for each Multiplier Surge)
   stack = Array(chipsPerLevel).fill('normal').concat(specials);
   chipsLeft = stack.length;
   for (const s of slots) { s.warpUsed = 0; s.lit = false; s.litFlash = 0; }
@@ -860,6 +860,15 @@ function slotEffect(id, s) {
   s.v = slotValue(s);
 }
 let bonanzaWon = 0, bonanzaName = '';
+// Bonanza (user, 2026-12-11): what it adds to every pocket depends on the round you're about to play.
+// Level 1: $10K-$50K, $50K-$100K, $100K-$200K, $200K-$400K; each later level is 4x the one before
+// (the Death Match keeps going as levels 11, 12...). Drawn in 9 even steps. Mega Bonanza pays double.
+const BONANZA_L1 = [[10000, 50000], [50000, 100000], [100000, 200000], [200000, 400000]];
+function bonanzaRange(r) { const k = Math.pow(4, lvlOf(r) - 1), [lo, hi] = BONANZA_L1[rndOf(r) - 1]; return [lo * k, hi * k]; }
+function bonanzaAmt(r) {   // rounded to a tidy figure: the nearest 1% of the top of the range
+  const [lo, hi] = bonanzaRange(r), step = hi / 100;
+  return Math.round((lo + (hi - lo) * ((Math.random() * 9) | 0) / 8) / step) * step;
+}
 function applyUpgrade(u, target) {
   lastPick = u.name;
   if (u.id !== 'stealer' && (!placing || placing.left === (placing.count || 1))) taken[u.id] = (taken[u.id] || 0) + 1;
@@ -888,7 +897,7 @@ function applyUpgrade(u, target) {
     case 'chips5': chipsPerLevel += 5; break;
     case 'goldenStack': specials.push('golden', 'golden'); break;
     case 'goldFever': goldCount += 4; break;
-    case 'multSurge': multBonus += 5; break;
+    case 'multSurge': multBonus *= 5; break;
     case 'stealer': {   // a random paying pocket (not a warp or multiplier pocket) steals for one round
       const pool = slots.filter(sl => sl.v > 0 && !sl.warp && !sl.multP);
       stolen = pool.length ? pool[(Math.random() * pool.length) | 0] : null;
@@ -900,8 +909,8 @@ function applyUpgrade(u, target) {
       bonanzaWon = u.amt; bonanzaName = 'MEGA BONANZA!';
       break;
     }
-    case 'bonanza': {   // a random $10,000 to $50,000, in steps of $5,000, on every pocket
-      const amt = 10000 + 5000 * ((Math.random() * 9) | 0);
+    case 'bonanza': {   // on every pocket, sized to the round (see bonanzaRange)
+      const amt = bonanzaAmt(level);
       for (const sl of slots) { sl.bonus += amt; sl.v = slotValue(sl); sl.flash = 1; }
       bonanzaWon = amt; bonanzaName = 'BONANZA!';
       break;
@@ -1324,11 +1333,8 @@ function wheelAction() {
 }
 function spinResult() {
   const u = { ...wheel.list[wheel.pick] };
-  if (u.id === 'megaBonanza') {   // $60,000 to $150,000 on every pocket (a Bonanza tops out at $50,000),
-    // or 3% to 8% of this round's goal once that's bigger, rounded to 2 figures
-    const flat = 60000 + 10000 * ((Math.random() * 10) | 0);
-    const raw = goalFor(level) * (0.03 + Math.random() * 0.05), mag = Math.pow(10, Math.floor(Math.log10(raw)) - 1);
-    u.amt = Math.max(flat, Math.round(raw / mag) * mag);
+  if (u.id === 'megaBonanza') {   // double what a Bonanza would add this round (user, 2026-12-11)
+    u.amt = 2 * bonanzaAmt(level);
     u.desc = `Every pocket pays ${money(u.amt)} more.`;
   }
   if (u.id === 'stealer') u.desc = `A random pocket turns red for a round. Each chip landing there takes ${[20, 40, 60][wheel.perk ? wheel.lvl : 0]}% of the round's goal.`;
@@ -1928,7 +1934,7 @@ function drawRight() {
   fitText(money(state === 'play' ? roundScore : 0), x + w / 2, 390, 50, w - 30, '#ffffff', 'center', '900', 14);
 
   box(x, 460, w, 150, 'ROUND MULTIPLIER', C.gold);
-  const rm = state === 'play' ? roundMult : lvlOf(lv) + multBonus;
+  const rm = state === 'play' ? roundMult : lvlOf(lv) * multBonus;
   text('x' + rm, x + w / 2, 532, 58, rm > 1 ? C.gold : '#ffffff', 'center', '900', rm > 1 ? 20 : 0);
   const live = liveChips(), cm = live.length ? Math.max(...live.map(c => Math.round(c.mult * (c.golden ? 3 : 1) * c.charge * 10) / 10)) : 1;
   text(litMult > 1 && state === 'play' ? `chip x${cm}  ·  pockets x${litMult}` : `chip x${cm}`, x + w / 2, 584, 20, cm > 1 || (litMult > 1 && state === 'play') ? C.gold : 'rgba(255,255,255,0.55)', 'center', '700');
@@ -1975,7 +1981,7 @@ function drawIcon(u, x, y) {
   } else if (id === 'goldenStack') {
     drawChip(x - 22, y + 8, C.gold, '★', 1, time, 28, true); drawChip(x + 22, y - 8, C.gold, '★', 1, time + 1, 28, true);
   } else if (id === 'multSurge') {
-    text('+5x', x, y, 60, C.gold, 'center', '900', 22);
+    text('x5', x, y, 64, C.gold, 'center', '900', 22);
   } else if (id.startsWith('extraChip') || id === 'chips5') {
     const n = id === 'extraChip' ? 1 : id === 'chips5' ? 5 : +id.slice(-1), st = n > 3 ? 13 : 22;
     for (let k = 0; k < n; k++) drawChip(x - 14 + k * 4, y + 22 + (n > 3 ? 18 : 0) - k * st, CHIP_COLORS[k % CHIP_COLORS.length], '', 1, k, 22);
