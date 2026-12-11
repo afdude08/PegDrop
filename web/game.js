@@ -243,12 +243,19 @@ let slots = [], taken = {}, offers = [], placing = null, hoverCard = -1, hoverTa
 let chips = [], popups = [], parts = [], ripples = [], banner = null;
 let chipNo = 0, overAt = 0, time = 0, newBest = false, freePlay = false, chipsDropped = 0, lastDrop = -9, continues = 0, gemsEarned = 0;
 let gems = +(localStorage.getItem('pegdrop.gems') || 0);
+// One-time gem reset (user, 2026-12-11): every copy of the game, website or desktop, sets its gems to 250 the first
+// time it opens this version. New players start with 250 the same way. Shop perks and the leaderboard are kept.
+// To reset everyone again later, change the version in the key.
+if (localStorage.getItem('pegdrop.gemReset') !== '2026-12-11') {
+  gems = 250; localStorage.setItem('pegdrop.gems', '250'); localStorage.setItem('pegdrop.gemReset', '2026-12-11');
+}
 let multBonus = 1, wheel = null;   // Multiplier Surge (x5 each, user 2026-12-11; was +5); the Death Match wheel
 let gemFlash = 0;   // the gem counter at the top lights up when gems change
 function addGems(n) { gems += n; localStorage.setItem('pegdrop.gems', String(gems)); gemFlash = 1; }
 const loadJSON = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) || d; } catch { return d; } };
 
-// Gem shop (user, 2026-12-10): perks bought with gems, kept for good, starting with the next run
+// Gem shop (user, 2026-12-10): perks bought with gems, kept for good. Bought at a game over, they also count for
+// that run if you continue (user, 2026-12-11: Extra Chip seemed to do nothing after a continue).
 const SHOP = [
   { id: 'chip', name: 'Extra Chip', desc: 'One more chip in your stack, every round.', costs: [30, 60, 120] },
   { id: 'reroll', name: 'Extra Reroll', desc: 'One more free NEW CARDS on every upgrade pick.', costs: [20, 50] },
@@ -266,6 +273,11 @@ function buyPerk(i) {
   if (lvl >= it.costs.length || gems < it.costs[lvl]) return;
   addGems(-it.costs[lvl]);
   owned[it.id] = lvl + 1; localStorage.setItem('pegdrop.shop', JSON.stringify(owned));
+  if (screenFrom === 'over') {   // a run that can still continue gets it now (a new run reads perk() itself)
+    if (it.id === 'chip') chipsPerLevel++;
+    else if (it.id === 'gold') goldCount++;
+    else if (it.id === 'golden' && !specials.includes('golden')) specials.push('golden');
+  }
   shopFlashI = i; shopFlashT = time; sfx.place();
 }
 
@@ -2266,7 +2278,7 @@ const SH_W = 440, SH_H = 270, SH_GAP = 40, SH_Y = 250;
 function drawShop() {
   ctx.fillStyle = 'rgba(3,10,18,0.9)'; ctx.fillRect(0, 0, W, H);
   text('GEM SHOP', CX, 120, 86, '#3fd8ff', 'center', '900', 30);
-  text('Perks are yours for good. They start with your next run.', CX, 196, 30, 'rgba(255,255,255,0.75)', 'center', '600');
+  text(screenFrom === 'over' ? 'Perks are yours for good, and count straight away if you continue this game.' : 'Perks are yours for good. They start with your next game.', CX, 196, 30, 'rgba(255,255,255,0.75)', 'center', '600');
   SHOP.forEach((it, i) => {
     const x = CX - (3 * SH_W + 2 * SH_GAP) / 2 + (i % 3) * (SH_W + SH_GAP), y = SH_Y + ((i / 3) | 0) * (SH_H + SH_GAP);
     const lvl = perk(it.id), max = lvl >= it.costs.length, cost = max ? 0 : it.costs[lvl], can = !max && gems >= cost;
