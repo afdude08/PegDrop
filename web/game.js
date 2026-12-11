@@ -63,15 +63,18 @@ function slotColor(base) {
 }
 // Up to $999 billion in full; from a trillion up, in words with 3 figures ("$8.30 quintillion"),
 // since past about 9 quadrillion the game can't hold every digit anyway
-const BIG_NAMES = ['trillion', 'quadrillion', 'quintillion', 'sextillion', 'septillion', 'octillion', 'nonillion', 'decillion'];
+// Money from $1 million up is written in words (user, 2026-12-10; was from $1 trillion): $1.5 million, $201.55 billion.
+// Up to 2 decimals, trailing zeros dropped.
+const BIG_NAMES = ['million', 'billion', 'trillion', 'quadrillion', 'quintillion', 'sextillion', 'septillion', 'octillion', 'nonillion', 'decillion'];
 function money(n) {
+  if (n < 0) return '-' + money(-n);
   const a = Math.abs(n);
-  if (a < 1e12) return '$' + Math.round(n).toLocaleString();
-  const k = Math.floor(Math.log10(a) / 3) - 4;
+  if (a < 1e6) return '$' + Math.round(n).toLocaleString();
+  const k = Math.floor(Math.log10(a) / 3) - 2;
   if (k >= BIG_NAMES.length) return '$' + n.toExponential(2);
-  let v = n / Math.pow(10, 12 + 3 * k), d = Math.abs(v) >= 100 ? 0 : Math.abs(v) >= 10 ? 1 : 2;
-  if (+v.toFixed(d) >= 1000 && k + 1 < BIG_NAMES.length) return money(Math.sign(n) * Math.pow(10, 15 + 3 * k));   // 999.99 rounds up
-  return `$${v.toFixed(d)} ${BIG_NAMES[k]}`;
+  const v = +(n / Math.pow(10, 6 + 3 * k)).toFixed(2);
+  if (Math.abs(v) >= 1000 && k + 1 < BIG_NAMES.length) return money(Math.sign(n) * Math.pow(10, 9 + 3 * k));   // 999.999 rounds up
+  return `$${v} ${BIG_NAMES[k]}`;
 }
 
 // Pegs
@@ -1251,7 +1254,12 @@ function drawJackpot() {
     if (pk.jack || won) { ctx.lineWidth = 4; ctx.strokeStyle = '#ffffff'; ctx.shadowColor = col; ctx.shadowBlur = 30; ctx.stroke(); ctx.shadowBlur = 0; }
     const tc = pk.jack ? '#06121f' : '#ffffff';
     if (pk.jack) { fitText('JACK', x0 + pw / 2, JP.pTop + 36, 22, pw - 14, tc, 'center', '900'); fitText('POT', x0 + pw / 2, JP.pTop + 60, 22, pw - 14, tc, 'center', '900'); fitText('x2', x0 + pw / 2, JP.pTop + 98, 34, pw - 14, tc, 'center', '900'); }
-    else { fitText(money(pk.v), x0 + pw / 2, JP.pTop + 56, 28, pw - 18, tc, 'center', '900'); text(Math.round(pk.share * 100) + '%', x0 + pw / 2, JP.pTop + 96, 20, 'rgba(255,255,255,0.7)', 'center', '700'); }
+    else {
+      const [num, word] = money(pk.v).split(' ');   // the word (million, billion...) on its own line
+      if (word) { fitText(num, x0 + pw / 2, JP.pTop + 44, 30, pw - 18, tc, 'center', '900'); fitText(word.toUpperCase(), x0 + pw / 2, JP.pTop + 72, 16, pw - 18, tc, 'center', '900'); }
+      else fitText(num, x0 + pw / 2, JP.pTop + 56, 28, pw - 18, tc, 'center', '900');
+      text(Math.round(pk.share * 100) + '%', x0 + pw / 2, JP.pTop + 104, 20, 'rgba(255,255,255,0.7)', 'center', '700');
+    }
   });
   for (const t of jpTops) { ctx.fillStyle = 'rgba(230,245,255,0.85)'; ctx.fillRect(t.x - 3, JP.pTop, 6, JP.pBot - JP.pTop); }
   if (jp.phase === 'aim') {
@@ -1541,7 +1549,12 @@ function drawSlots() {
     ctx.translate(mt + skew * (my2 - FLOOR), my2);
     ctx.transform(1, 0, skew, 1, 0, 0);
     ctx.scale(1, 1.25);
-    fitText(s.steal ? '-' + money(stealAmt(s)) : money(pays(s)), 0, 0, 34, SLOT_W - 10, s.steal || s.base === 0 ? '#ffffff' : '#06121f', 'center', '900');
+    {   // big amounts: the number on top, the word (million, billion...) small underneath, so the number stays big
+      const [num, word] = (s.steal ? '-' + money(stealAmt(s)) : money(pays(s))).split(' ');
+      const tc = s.steal || s.base === 0 ? '#ffffff' : '#06121f';
+      if (word) { fitText(num, 0, -9, 32, SLOT_W - 10, tc, 'center', '900'); fitText(word.toUpperCase(), 0, 17, 15, SLOT_W - 14, tc, 'center', '900'); }
+      else fitText(num, 0, 0, 34, SLOT_W - 10, tc, 'center', '900');
+    }
     ctx.restore();
     const tags = slotTags(s);
     if (tags.length) fitText(tags.join(' '), mt, FLOOR - 16, 18, SLOT_W - 8, s.steal ? '#ffd0d6' : C.gold, 'center', '900', 8);
