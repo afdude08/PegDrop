@@ -329,9 +329,9 @@ let aimX = CX, mx = CX, my = H / 2;
 const keys = {};
 
 // The game is 10 levels of 4 rounds. `level` in the code counts rounds: 1 to 40, then the Death Match.
-// Level 1: $1,000, $5,000, $10,000, $20,000. Each later level starts at double the last level's top goal
-// and goes 1x, 1.25x, 1.5x, 2x of that, so the top goal is 4x the last level's
-// (level 2: $40,000 to $80,000 ... level 10: $2,621,440,000 to $5,242,880,000).
+// Level 1: $1,000, $5,000, $10,000, $20,000. Each later level starts at 6x the last level's start
+// and goes 1x, 1.25x, 1.5x, 2x of that (user, 2026-12-10: was 4x a level, too easy with clones and Warps)
+// (level 2: $60,000 to $120,000 ... level 10: $100,776,960,000 to $201,553,920,000).
 // After level 10 comes the Death Match: endless rounds (goals keep going the same way, as levels 11, 12...),
 // a legendary prize wheel after every cleared round, and no continues.
 const LEVELS = 10, ROUNDS_PER = 4, LAST_ROUND = LEVELS * ROUNDS_PER;
@@ -349,7 +349,7 @@ function goalNow(r) {
 function goalFor(r) {
   const lv = lvlOf(r), i = rndOf(r) - 1;
   if (lv === 1) return [1000, 5000, 10000, 20000][i];
-  return 10000 * Math.pow(4, lv - 1) * [1, 1.25, 1.5, 2][i];
+  return 10000 * Math.pow(6, lv - 1) * [1, 1.25, 1.5, 2][i];
 }
 const continueCost = () => 5 * Math.pow(2, continues);
 function makeSlots() { return BASE_VALUES.map(v => ({ base: v, v, boost: 0, bonus: 0, dbl: 0, warp: 0, warpUsed: 0, multP: 0, flash: 0, lit: false, litFlash: 0 })); }
