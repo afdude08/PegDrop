@@ -186,7 +186,7 @@ const UPGRADES = [
   { id: 'multPocket', r: 3, name: 'Multiplier Pocket', desc: 'Each chip landing here adds +2 to the round multiplier for the rest of the round.', place: 'slot' },
   // other
   { id: 'goldRush', r: 2, name: 'Gold Rush', desc: 'Two more gold pegs appear on every drop.' },
-  { id: 'bigMult', r: 5, name: 'Mega Multiplier', desc: 'Gold pegs can now take a chip up to x16.' },
+  { id: 'bigMult', r: 5, name: 'Mega Multiplier', desc: 'One gold peg hit now makes a chip x16 straight away.' },
 ];
 // Death Match wheel prizes: all legendary, only won on the wheel, never in the card draft
 const WHEEL = [
@@ -203,26 +203,32 @@ const upgradeById = Object.fromEntries(UPGRADES.concat(WHEEL).map(u => [u.id, u]
 // Perk Wheel (user, 2026-12-10): after a cleared round you can spin this instead of picking a card.
 // Good prizes, but one wedge is the Point Stealer: a random pocket turns red for the next round and
 // takes its amount away from your score instead of paying it.
-const STEALER = { id: 'stealer', r: 0, name: 'Point Stealer', desc: 'A random pocket turns red for a round. Chips landing there take money away.' };
+const STEALER = { id: 'stealer', r: 0, name: 'Point Stealer', desc: 'A pocket turns red for a round. Each chip there takes 20%, 40% or 60% of the goal (wheel level 1, 2, 3).' };
 const PERK_WHEEL = [['bonanza', 'BONANZA|'], ['doubleSlot', 'DOUBLE|POCKET'], ['stealer', 'POINT|STEALER'], ['extraChips3', '+3|CHIPS'],
   ['goldenChip', 'GOLDEN|CHIP'], ['warpPocket', 'WARP|POCKET'], ['clonePegs3', '3 CLONE|PEGS'], ['multPocket', 'MULTIPLIER|POCKET']]
   .map(([id, w]) => ({ ...(id === 'stealer' ? STEALER : upgradeById[id]), wheel: w }));
 const PERK_COLORS = ['#0f8f86', '#3d4fd6', '#d0102c', '#d9a400', '#7a2bd6', '#ff8a3d', '#2f9f4f', '#b0206a'];
 // Perk Wheel levels (user, 2026-12-10): pay gems on each spin for a better wheel. Level 1 is free and has the
-// Point Stealer; levels 2 and 3 have no Stealer (user chose); level 3 has the Jackpot Drop.
+// Point Stealer; the Stealer is on all three levels and takes x1, x2, x3 (user, 2026-12-10: it replaced +3 Chips
+// on level 2 and +5 Chips on level 3); level 3 has the Jackpot Drop.
 const JACKPOT_DROP = { id: 'jackpotDrop', r: 5, name: 'Jackpot Drop', desc: 'Drop one chip on the big Jackpot board. The middle pocket doubles your run total.' };
 const perkWedges = list => list.map(([id, w]) => ({ ...(id === 'stealer' ? STEALER : id === 'jackpotDrop' ? JACKPOT_DROP : upgradeById[id]), wheel: w }));
 const PERK_LEVELS = [PERK_WHEEL,
   perkWedges([['bonanza', 'BONANZA|'], ['clonePegs3', '3 CLONE|PEGS'], ['cloneStorm', 'CLONE|STORM'], ['doubleSlot', 'DOUBLE|POCKET'],
-    ['goldenStack', 'GOLDEN|STACK'], ['extraChips3', '+3|CHIPS'], ['warpPocket', 'WARP|POCKET'], ['multPocket', 'MULTIPLIER|POCKET']]),
+    ['goldenStack', 'GOLDEN|STACK'], ['stealer', 'STEALER|40%'], ['warpPocket', 'WARP|POCKET'], ['multPocket', 'MULTIPLIER|POCKET']]),
   perkWedges([['megaBonanza', 'MEGA|BONANZA'], ['clonePegs3', '3 CLONE|PEGS'], ['jackpotDrop', 'JACKPOT|DROP'], ['cloneStorm', 'CLONE|STORM'],
-    ['goldenStack', 'GOLDEN|STACK'], ['chips5', '+5|CHIPS'], ['midasTrio', 'MIDAS|TRIO'], ['multSurge', 'MULTIPLIER|SURGE']])];
+    ['goldenStack', 'GOLDEN|STACK'], ['stealer', 'STEALER|60%'], ['midasTrio', 'MIDAS|TRIO'], ['multSurge', 'MULTIPLIER|SURGE']])];
 const PERK_LEVEL_COLORS = [PERK_COLORS,
-  ['#0f8f86', '#c2187a', '#d9a400', '#3d4fd6', '#7a2bd6', '#ff8a3d', '#2f9f4f', '#b0206a'],
-  ['#ff8a3d', '#c2187a', '#e0a800', '#0f8f86', '#7a2bd6', '#3d4fd6', '#d97a00', '#b0206a']];
+  ['#0f8f86', '#c2187a', '#d9a400', '#3d4fd6', '#7a2bd6', '#d0102c', '#2f9f4f', '#b0206a'],
+  ['#ff8a3d', '#c2187a', '#e0a800', '#0f8f86', '#7a2bd6', '#d0102c', '#d97a00', '#b0206a']];
 const PERK_COST = [0, 10, 25];
-const PERK_LEVEL_INFO = ['Has the Point Stealer', 'Bigger prizes, no Stealer', 'Legendary + JACKPOT'];
+const PERK_LEVEL_INFO = ['Stealer takes 20%', 'Bigger prizes · Stealer 40%', 'JACKPOT · Stealer 60%'];
 const STEAL_RED = '#ff2d4a';
+// What one chip in the red pocket takes: a share of this round's goal, 20% / 40% / 60% for a level 1 / 2 / 3 wheel
+// (user, 2026-12-10: the old "what the pocket pays" rule could take $30,000 a chip on a $1,000 goal).
+// The pocket's value, Bonanzas, golden chips and multipliers don't change it; the Stealer Shield halves it.
+const STEAL_SHARE = [0.2, 0.4, 0.6];
+const stealAmt = s => Math.round(goal * STEAL_SHARE[Math.min(3, s.steal) - 1] * (perk('shield') ? 0.5 : 1));
 
 // ---------- State ----------
 let state = 'title';   // title | upgrade | wheel | place | play | over
@@ -526,7 +532,7 @@ function onPegHit(p, b, vn) {
   switch (p.type) {
     case 'gold':
       p.type = 'normal';
-      b.mult = Math.min(b.mult * 2, maxMult);
+      b.mult = maxMult >= 16 ? 16 : Math.min(b.mult * 2, maxMult);   // Mega Multiplier: one hit is x16 (user, 2026-12-10)
       burst(p.x, p.y, C.gold, 24, 380);
       popups.push({ x: p.x, y: p.y - 24, text: 'x' + b.mult, color: C.gold, size: 40, t: 0 });
       sfx.gold(b.mult);
@@ -716,8 +722,8 @@ function land(b) {
   b.landed = true;
   s.flash = 1;
   const factor = chipFactor(b);
-  if (s.steal) {   // Point Stealer: takes what the pocket would have paid (half with the shield); never below $0
-    const take = Math.min(roundScore, Math.round(pays(s) * factor * roundMult * (perk('shield') ? 0.5 : 1)));
+  if (s.steal) {   // Point Stealer: takes a share of the round's goal (see stealAmt); never below $0
+    const take = Math.min(roundScore, stealAmt(s));
     roundScore -= take; total = Math.max(0, total - take);
     popups.push({ x: cx, y: DIV_TOP - 30, text: 'STOLEN! -' + money(take), color: STEAL_RED, size: 42, t: 0 });
     burst(cx, FLOOR - 40, STEAL_RED, 30, 420);
@@ -756,13 +762,8 @@ function burst(x, y, color, n, speed) {
     parts.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 0.6 + Math.random() * 0.5, t: 0, color, size: 2 + Math.random() * 4, g: 900 });
   }
 }
-function confetti() {
-  const cols = [C.pink, C.teal, C.gold, '#8dff5a', '#ffffff'];
-  for (let i = 0; i < 140; i++) {
-    parts.push({ x: Math.random() * W, y: -20 - Math.random() * 200, vx: (Math.random() - 0.5) * 200, vy: 200 + Math.random() * 300,
-      life: 3 + Math.random(), t: 0, color: cols[i % cols.length], size: 5 + Math.random() * 5, g: 120, spin: Math.random() * 6 });
-  }
-}
+// Falling confetti is gone (user, 2026-12-10). Kept as a no-op so the places that celebrate still read clearly.
+function confetti() {}
 
 // ---------- Sound (generated, no files) ----------
 let ac = null, master = null;
@@ -888,7 +889,7 @@ function applyUpgrade(u, target) {
     case 'stealer': {   // a random paying pocket (not a warp or multiplier pocket) steals for one round
       const pool = slots.filter(sl => sl.v > 0 && !sl.warp && !sl.multP);
       stolen = pool.length ? pool[(Math.random() * pool.length) | 0] : null;
-      if (stolen) { stolen.steal = true; stolen.flash = 1; }
+      if (stolen) { stolen.steal = Math.max(stolen.steal || 0, wheel && wheel.perk ? wheel.lvl + 1 : 1); stolen.flash = 1; }   // the wheel level it came from (sets its share of the goal)
       break;
     }
     case 'megaBonanza': {   // drawn when the wheel stops: see spinResult()
@@ -912,7 +913,7 @@ function applyUpgrade(u, target) {
     confetti(); sfx.big(); bonanzaWon = 0;
   }
   if (stolen) {
-    banner = { text: 'POINT STEALER!', sub: `The red ${money(stolen.v)} pocket takes money away this round${perk('shield') ? ' (shield: half)' : ''}`, t: 0, color: STEAL_RED };
+    banner = { text: 'POINT STEALER!', sub: `Each chip in the red pocket takes ${money(stealAmt(stolen))} this round (${STEAL_SHARE[Math.min(3, stolen.steal) - 1] * 100}% of the goal${perk('shield') ? ', halved by your shield' : ''})`, t: 0, color: STEAL_RED };
     sfx.bust();
   } else if (banner) { banner.pick = u.name; banner.won = !!u.fromWheel; banner.t = 0; }
 }
@@ -1098,7 +1099,7 @@ function update(dt) {
   if (state === 'wheel' && wheel && wheel.spinning) {
     const k = Math.min(1, (time - wheel.start) / wheel.dur), e = 1 - Math.pow(1 - k, 4);
     wheel.rot = wheel.from + (wheel.to - wheel.from) * e;
-    const seg = Math.floor(wheel.rot / WSEG + 0.5);
+    const seg = wedgeAt(wheel.rot);
     if (seg !== wheel.lastSeg) { wheel.lastSeg = seg; sfx.card(); }
     if (k >= 1) { wheel.spinning = false; wheel.doneAt = time; spinResult(); }
   }
@@ -1274,6 +1275,22 @@ function drawJackpot() {
 // ---------- Death Match prize wheel ----------
 // 8 wedges, wedge i centred at angle rot + i*WSEG from the pointer at the top
 const WSEG = Math.PI * 2 / WHEEL.length;
+// Wedge sizes: on the Perk Wheel the clone and Warp wedges are half as wide, so half as likely
+// (user, 2026-12-10: they came up too often). The Death Match wheel keeps 8 equal wedges.
+const HALF_WEDGES = ['clonePegs3', 'cloneStorm', 'warpPocket'];
+function wheelGeo() {
+  const ws = wheel.list.map(u => wheel.perk && HALF_WEDGES.includes(u.id) ? 0.5 : 1);
+  const sum = ws.reduce((a, b) => a + b, 0), out = [];
+  let a = 0;
+  for (const w of ws) { const size = Math.PI * 2 * w / sum; out.push({ c: a + size / 2, size, w: w / sum }); a += size; }
+  return out;   // c = the wedge's centre angle, measured from wedge 0's start
+}
+// the wedge under the pointer for a given rotation
+function wedgeAt(rot) {
+  const g = wheelGeo(), a = ((-rot + g[0].c) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2);
+  for (let i = 0; i < g.length; i++) if (a < g[i].c + g[i].size / 2) return i;
+  return g.length - 1;
+}
 function openWheel() {
   rearm(); state = 'wheel';
   wheel = { rot: Math.random() * Math.PI * 2, spinning: false, result: -1, lastSeg: 0, first: level === LAST_ROUND + 1,
@@ -1289,8 +1306,11 @@ function wheelAction() {
     if (gems < cost) return;
     if (cost) addGems(-cost);
   }
-  const k = (Math.random() * WHEEL.length) | 0, jitter = (Math.random() - 0.5) * WSEG * 0.7;
-  let to = -k * WSEG + jitter;
+  const g = wheelGeo();
+  let x = Math.random(), k = 0;
+  while (k < g.length - 1 && (x -= g[k].w) > 0) k++;
+  const jitter = (Math.random() - 0.5) * g[k].size * 0.7;
+  let to = -(g[k].c - g[0].c) + jitter;
   while (to < wheel.rot + Math.PI * 2 * 5) to += Math.PI * 2;   // at least 5 full turns
   Object.assign(wheel, { spinning: true, start: time, dur: 5, from: wheel.rot, to, pick: k });
 }
@@ -1303,6 +1323,7 @@ function spinResult() {
     u.amt = Math.max(flat, Math.round(raw / mag) * mag);
     u.desc = `Every pocket pays ${money(u.amt)} more.`;
   }
+  if (u.id === 'stealer') u.desc = `A random pocket turns red for a round. Each chip landing there takes ${[20, 40, 60][wheel.perk ? wheel.lvl : 0]}% of the round's goal.`;
   u.fromWheel = true;
   wheel.result = wheel.pick; wheel.prize = u;
   if (u.id === 'stealer') sfx.bust(); else { confetti(); sfx.big(); }
@@ -1482,7 +1503,7 @@ function slotTags(s) {
   const tags = [];
   if (s.multP) tags.push('+' + (2 * s.multP) + ' MULT');
   if (s.warp) tags.push(`WARP ${Math.max(0, WARPS_PER_LEVEL * s.warp - s.warpUsed)}`);
-  if (s.steal) tags.push('STEALER');
+  if (s.steal) tags.push(`STEALER ${STEAL_SHARE[Math.min(3, s.steal) - 1] * 100}%`);
   return tags;
 }
 function drawSlots() {
@@ -1520,7 +1541,7 @@ function drawSlots() {
     ctx.translate(mt + skew * (my2 - FLOOR), my2);
     ctx.transform(1, 0, skew, 1, 0, 0);
     ctx.scale(1, 1.25);
-    fitText((s.steal ? '-' : '') + money(pays(s)), 0, 0, 34, SLOT_W - 10, s.steal || s.base === 0 ? '#ffffff' : '#06121f', 'center', '900');
+    fitText(s.steal ? '-' + money(stealAmt(s)) : money(pays(s)), 0, 0, 34, SLOT_W - 10, s.steal || s.base === 0 ? '#ffffff' : '#06121f', 'center', '900');
     ctx.restore();
     const tags = slotTags(s);
     if (tags.length) fitText(tags.join(' '), mt, FLOOR - 16, 18, SLOT_W - 8, s.steal ? '#ffd0d6' : C.gold, 'center', '900', 8);
@@ -2042,7 +2063,7 @@ function drawWheel() {
   const wx = CX, wy = 585, r = 300, first = wheel.first, pk = wheel.perk, cols = pk ? PERK_LEVEL_COLORS[wheel.lvl] : WHEEL_COLORS;
   if (pk) {
     text('PERK WHEEL', CX, 100, 96, C.gold, 'center', '900', 34);
-    const sub = ['Watch out for the Point Stealer!' + (perk('shield') ? '  (Your shield halves it.)' : ''), 'Bigger prizes and no Point Stealer.', 'Legendary prizes and a shot at the JACKPOT DROP!'][wheel.lvl];
+    const sub = ['Watch out for the Point Stealer (20% of the goal a chip)!', 'Bigger prizes, but the Point Stealer takes 40% of the goal a chip.', 'Legendary prizes and the JACKPOT DROP, but the Stealer takes 60% a chip.'][wheel.lvl] + (perk('shield') ? '  (Your shield halves it.)' : '');
     fitText(`LEVEL ${wheel.lvl + 1}:  ${sub}${!wheel.spinning && wheel.result < 0 ? '  Pick a level on the right, then spin.' : ''}`, CX, 180, 30, W - 160, '#ffffff', 'center', '600');
   } else {
     text('DEATH MATCH', CX, 100, 96, C.pink, 'center', '900', 34);
@@ -2055,23 +2076,27 @@ function drawWheel() {
   ctx.shadowColor = '#ff8a3d'; ctx.shadowBlur = 40;
   ctx.beginPath(); ctx.arc(0, 0, r + 16, 0, Math.PI * 2); ctx.fillStyle = '#2a1206'; ctx.fill();
   ctx.shadowBlur = 0;
-  for (let i = 0; i < WHEEL.length; i++) {
-    const c = wheel.rot + i * WSEG - Math.PI / 2, won = wheel.result === i;
-    ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, r, c - WSEG / 2, c + WSEG / 2); ctx.closePath();
+  const geo = wheelGeo();
+  for (let i = 0; i < geo.length; i++) {
+    const c = wheel.rot + geo[i].c - geo[0].c - Math.PI / 2, half = geo[i].size / 2, thin = half < WSEG / 2 - 0.01, won = wheel.result === i;
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, r, c - half, c + half); ctx.closePath();
     ctx.fillStyle = cols[i]; ctx.fill();
     if (won) { ctx.globalAlpha = 0.35 + 0.25 * Math.sin(time * 8); ctx.fillStyle = '#ffffff'; ctx.fill(); ctx.globalAlpha = 1; }
     ctx.lineWidth = 4; ctx.strokeStyle = '#ffe2b0'; ctx.stroke();
     // labels on the left half are turned round so they never read upside down
-    const flip = Math.cos(c) < 0, lx = flip ? -r * 0.6 : r * 0.6;
+    const lr = thin ? 0.68 : 0.6, lw = thin ? 0.5 : 0.62, fs = thin ? 22 : 30, dy = thin ? 12 : 17;   // thin wedges: smaller labels, further out
+    const flip = Math.cos(c) < 0, lx = flip ? -r * lr : r * lr;
     ctx.save(); ctx.rotate(flip ? c + Math.PI : c);
     const [a, b] = wheel.list[i].wheel.split('|');
-    if (b) { fitText(a, lx, -16, 30, r * 0.62, '#ffffff', 'center', '900', 6); fitText(b, lx, 18, 30, r * 0.62, '#ffffff', 'center', '900', 6); }
-    else fitText(a, lx, 0, 30, r * 0.62, '#ffffff', 'center', '900', 6);
+    if (b) { fitText(a, lx, -dy + 1, fs, r * lw, '#ffffff', 'center', '900', 6); fitText(b, lx, dy + 1, fs, r * lw, '#ffffff', 'center', '900', 6); }
+    else fitText(a, lx, 0, fs, r * lw, '#ffffff', 'center', '900', 6);
     ctx.restore();
   }
   // studs round the rim
-  for (let i = 0; i < WHEEL.length * 2; i++) {
-    const a = wheel.rot + i * WSEG / 2 - Math.PI / 2 + WSEG / 2;
+  const studs = [];
+  for (const w of geo) studs.push(w.c - w.size / 2, ...(w.size > WSEG * 0.75 ? [w.c] : []));   // one at each wedge edge, one mid-wedge on full ones
+  for (const s0 of studs) {
+    const a = wheel.rot + s0 - geo[0].c - Math.PI / 2;
     ctx.beginPath(); ctx.arc(Math.cos(a) * (r + 8), Math.sin(a) * (r + 8), 6, 0, Math.PI * 2); ctx.fillStyle = C.gold; ctx.fill();
   }
   ctx.beginPath(); ctx.arc(0, 0, 62, 0, Math.PI * 2); ctx.fillStyle = '#071722'; ctx.fill();
@@ -2235,7 +2260,7 @@ function drawShop() {
 const onPerk = id => PERK_LEVELS.some(l => l.some(p => p.id === id));
 const CATALOG = UPGRADES.slice().sort((a, b) => a.r - b.r).map(u => ({ u, tag: onPerk(u.id) ? 'ALSO ON THE PERK WHEEL' : '' }))
   .concat(WHEEL.map(u => ({ u, tag: onPerk(u.id) ? 'DEATH MATCH + PERK WHEEL' : 'DEATH MATCH WHEEL ONLY' })),
-    [{ u: STEALER, tag: 'PERK WHEEL LEVEL 1 ONLY' }, { u: JACKPOT_DROP, tag: 'PERK WHEEL LEVEL 3 ONLY' }]);
+    [{ u: STEALER, tag: 'ON EVERY PERK WHEEL LEVEL' }, { u: JACKPOT_DROP, tag: 'PERK WHEEL LEVEL 3 ONLY' }]);
 const CAT_PER = 10, CAT_K = 0.7;
 let catPage = 0;
 const catPages = () => Math.ceil(CATALOG.length / CAT_PER);
@@ -2296,7 +2321,7 @@ const TUT = [
       'Every amount is multiplied by the chip\'s value and the round multiplier (x1 in level 1, x2 in level 2...). A lit row doubles its pegs again.',
       'Example: in level 2 (x2), a golden chip (x3) that has hit a gold peg (x2) earns $10 x 3 x 2 x 2 = $120 a bounce, and $12,000 in a $1,000 pocket.'],
     art(x, y) {
-      const rows = [['normal', 'Plain peg', '$10 every bounce'], ['gold', 'Gold peg', '$10, and doubles the chip (up to x8)'],
+      const rows = [['normal', 'Plain peg', '$10 every bounce'], ['gold', 'Gold peg', '$10, and doubles the chip (up to x8; x16 at once with Mega Multiplier)'],
         ['midas', 'Midas peg', '$10, and turns the chip golden: x3'], ['ring', 'Bonus ring', '$10, plus a $100 bonus'],
         ['pink', 'Pink peg', '$10, and copies the chip, value and all'], ['bouncy', 'Bouncy peg or wall', '$50 a hit, and flings the chip'],
         ['magnet', 'Magnet peg', '$10, and pulls chips toward it'], ['w:guide', 'Guide or pink wall', 'No points: they steer or copy chips']];
@@ -2342,8 +2367,8 @@ const TUT = [
   { title: 'UPGRADES AND THE PERK WHEEL', artY: 365, linesY: 525, lines: () => [
       'After each round you clear, pick 1 of 3 upgrade cards. Some you place on the board yourself.',
       'More stars means rarer and stronger. Don\'t like the three? Take a free NEW CARDS. ALL CARDS on the title screen shows them all.',
-      'Or spin the Perk Wheel. Level 1 is free, but it has the Point Stealer: a red pocket that takes money away for a round.',
-      'Level 2 (10 gems): bigger prizes, no Stealer. Level 3 (25 gems): legendary prizes and the Jackpot Drop, where the middle pocket doubles your run total.'],
+      'Or spin the Perk Wheel. Level 1 is free. Every level has the Point Stealer: a red pocket that takes money away for a round.',
+      'Level 2 (10 gems): bigger prizes, a stronger Stealer. Level 3 (25 gems): legendary prizes and the Jackpot Drop (the middle pocket doubles your run total), the strongest Stealer.'],
     art(x, y) {
       [1, 3, 5].forEach((r, i) => {
         const cx = x - 360 + i * 175, rar = RARITY[r];
@@ -2359,9 +2384,9 @@ const TUT = [
       ctx.beginPath(); ctx.arc(x + 330, y - 10, 26, 0, Math.PI * 2); ctx.fillStyle = '#071722'; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = C.gold; ctx.stroke();
     } },
   { title: 'THE POINT STEALER', artY: 380, linesY: 545, lines: () => [
-      'A red pocket takes away exactly what it would have paid you. It only lasts one round.',
-      'Everything on that pocket counts: a $1,000 pocket with a $30,000 Bonanza takes $31,000, and a Double Pocket doubles that.',
-      'So do your chip and the round: a golden chip (x3) in level 3 (x3) takes 9 times the pocket. All 9 pockets lit doubles it again.',
+      'A red pocket takes money instead of paying it, for one round. Each chip that lands there takes a share of the round\'s goal.',
+      'A level 1 wheel Stealer takes 20% of the goal a chip, level 2 takes 40%, level 3 takes 60%. Bigger rounds, bigger bites.',
+      'Goal $10,000 and a level 2 Stealer: each chip in the red pocket takes $4,000. Bonanzas, golden chips and multipliers don\'t change it.',
       'It never takes your round below $0, and a goal you already reached stays reached. The Stealer Shield in the Gem Shop halves it.'],
     art(x, y) {
       const pocket = (px, col, label, sub, txt) => {
@@ -2369,11 +2394,11 @@ const TUT = [
         fitText(label, px, y + 1, 36, 170, txt, 'center', '900');
         text(sub, px, y + 75, 22, 'rgba(255,255,255,0.7)', 'center', '600');
       };
-      pocket(x - 420, slotColor(1000), '$1,000', 'a $1,000 pocket', '#06121f');
-      text('+', x - 255, y, 50, '#ffffff', 'center', '900');
-      pocket(x - 90, slotColor(10000), '+$30,000', 'a Bonanza', '#06121f');
+      pocket(x - 420, '#1c3550', '$10,000', 'the round goal', '#ffffff');
+      text('x', x - 255, y, 50, '#ffffff', 'center', '900');
+      pocket(x - 90, '#7a2bd6', '40%', 'level 2 wheel', '#ffffff');
       text('→', x + 85, y, 50, '#ffffff', 'center', '900');
-      pocket(x + 300, STEAL_RED, '-$31,000', 'turned red: it steals', '#ffffff');
+      pocket(x + 300, STEAL_RED, '-$4,000', 'each chip in the red pocket', '#ffffff');
       drawChip(x + 300, y - 85 + 10 * Math.sin(time * 4), CHIP_COLORS[0], '', 1, time * 2, 20);
     } },
   { title: 'GEMS', lines: () => [
