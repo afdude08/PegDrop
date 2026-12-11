@@ -190,7 +190,7 @@ const UPGRADES = [
 ];
 // Death Match wheel prizes: all legendary, only won on the wheel, never in the card draft
 const WHEEL = [
-  { id: 'megaBonanza', r: 5, wheel: 'MEGA|BONANZA', name: 'Mega Bonanza', desc: 'Every pocket pays a fortune more.' },
+  { id: 'megaBonanza', r: 5, wheel: 'MEGA|BONANZA', name: 'Mega Bonanza', desc: 'Every pocket pays $60,000 to $150,000 more, or more in later levels.' },
   { id: 'chips5', r: 5, wheel: '+5|CHIPS', name: '+5 Chips', desc: 'Five more chips in your stack, every round.' },
   { id: 'jackpotPocket', r: 5, wheel: 'JACKPOT|POCKET', name: 'Jackpot Pocket', desc: 'Once per run. A pocket pays x5, bonuses included. A $0 one pays $5,000.', place: 'slot' },
   { id: 'cloneStorm', r: 5, wheel: 'CLONE|STORM', name: 'Clone Storm', desc: 'Place or swap three pink clone walls.', place: 'hole', count: 3 },
@@ -732,9 +732,9 @@ function land(b) {
     addScore(pts);
     bestDrop = Math.max(bestDrop, pts); runBestDrop = Math.max(runBestDrop, pts);
     const k = Math.round(factor * roundMult * 10) / 10;
-    const text = k > 1 ? `${money(pays(s))} x${k}` : '+' + money(pts);
     const col = slotColor(s.base);
-    popups.push({ x: cx, y: DIV_TOP - 30, text, color: col, size: pts >= 10000 ? 54 : 42, t: 0 });
+    popups.push({ x: cx, y: DIV_TOP - 30, text: '+' + money(pts), color: col, size: pts >= 10000 ? 54 : 42, t: 0 });
+    if (k > 1) popups.push({ x: cx, y: DIV_TOP - 78, text: `${money(pays(s))} x${k}`, color: '#e8f1ff', size: 26, t: 0 });   // how it was worked out
     burst(cx, FLOOR - 40, col, pts >= 10000 ? 70 : 24, pts >= 10000 ? 700 : 380);
     if (s.base >= 10000 || pts >= 20000) {
       confetti(); sfx.big();   // (no screen shake: the user had it removed, 2026-12-10)
@@ -940,7 +940,12 @@ function findTarget() {
     for (const h of placeTargets()) { const d = segDist(mx, my, h); if (d < bd) { bd = d; bestH = h; } }
     return bestH;
   }
-  let bestT = null, bd = placing && placing.place === 'slot' ? 70 : 30;
+  if (placing && placing.place === 'slot') {   // anywhere in a pocket's column, its money label included
+    if (my < DIV_TOP - 20 || my > FLOOR3D + 10) return null;
+    const i = Math.floor((mx - L) / SLOT_W);
+    return i >= 0 && i < NSLOT ? placeTargets()[i] : null;
+  }
+  let bestT = null, bd = 30;
   for (const t of placeTargets()) { const d = Math.hypot(t.x - mx, t.y - my); if (d < bd) { bd = d; bestT = t; } }
   return bestT;
 }
@@ -1291,9 +1296,11 @@ function wheelAction() {
 }
 function spinResult() {
   const u = { ...wheel.list[wheel.pick] };
-  if (u.id === 'megaBonanza') {   // 0.5% to 2% of this round's goal on every pocket, rounded to 2 figures
-    const raw = goalFor(level) * (0.005 + Math.random() * 0.015), mag = Math.pow(10, Math.floor(Math.log10(raw)) - 1);
-    u.amt = Math.round(raw / mag) * mag;
+  if (u.id === 'megaBonanza') {   // $60,000 to $150,000 on every pocket (a Bonanza tops out at $50,000),
+    // or 3% to 8% of this round's goal once that's bigger, rounded to 2 figures
+    const flat = 60000 + 10000 * ((Math.random() * 10) | 0);
+    const raw = goalFor(level) * (0.03 + Math.random() * 0.05), mag = Math.pow(10, Math.floor(Math.log10(raw)) - 1);
+    u.amt = Math.max(flat, Math.round(raw / mag) * mag);
     u.desc = `Every pocket pays ${money(u.amt)} more.`;
   }
   u.fromWheel = true;
