@@ -179,9 +179,9 @@ const UPGRADES = [
   { id: 'bouncyWalls', r: 3, name: 'Bouncy Walls', desc: 'Place or swap three violet walls: ricochet traps that pay 5x bounce points.', place: 'hole', count: 3 },
   { id: 'cloneWall', r: 3, name: 'Clone Wall', desc: 'A pink wall that clones each chip that hits it.', place: 'hole' },
   // pockets
-  { id: 'pocket3', r: 1, name: 'Pocket +$3,000', desc: 'Pick any pocket, even a $0 one. It pays $3,000 more.', place: 'slot', bonus: 3000 },
-  { id: 'pocket6', r: 2, name: 'Pocket +$6,000', desc: 'Pick any pocket, even a $0 one. It pays $6,000 more.', place: 'slot', bonus: 6000 },
-  { id: 'pocket10', r: 3, name: 'Pocket +$10,000', desc: 'Pick any pocket, even a $0 one. It pays $10,000 more.', place: 'slot', bonus: 10000 },
+  { id: 'pocket3', r: 1, name: 'Pocket +$3,000', desc: 'Pick any pocket. It pays $3,000 more in round 1, doubling every round.', place: 'slot', bonus: 3000 },
+  { id: 'pocket6', r: 2, name: 'Pocket +$6,000', desc: 'Pick any pocket. It pays $6,000 more in round 1, doubling every round.', place: 'slot', bonus: 6000 },
+  { id: 'pocket10', r: 3, name: 'Pocket +$10,000', desc: 'Pick any pocket. It pays $10,000 more in round 1, doubling every round.', place: 'slot', bonus: 10000 },
   { id: 'slotBoost', r: 1, name: 'Pocket Boost', desc: 'All a pocket pays goes x1.5, bonuses included. A $0 pocket becomes $500.', place: 'slot' },
   { id: 'doubleSlot', r: 2, name: 'Double Pocket', desc: 'Doubles all a pocket pays, bonuses included. A $0 pocket becomes $1,000.', place: 'slot' },
   { id: 'bonanza', r: 3, name: 'Bonanza', desc: 'Every pocket pays more. $10K to $50K in round 1, and it grows every round.' },
@@ -852,7 +852,7 @@ function putWall(hole, kind) {
 const wallKind = id => id === 'cloneWall' || id === 'cloneStorm' ? 'clone' : id === 'bouncyWalls' ? 'bouncy' : 'guide';
 function slotEffect(id, s) {
   const u = upgradeById[id];
-  if (u && u.bonus) s.bonus += u.bonus;
+  if (u && u.bonus) s.bonus += pocketAmt(u);
   else if (id === 'jackpotPocket') s.jack = (s.jack || 0) + 1;
   else if (id === 'slotBoost') s.boost++;
   else if (id === 'doubleSlot') s.dbl++;
@@ -866,8 +866,19 @@ let bonanzaWon = 0, bonanzaName = '';
 // (the Death Match keeps going as levels 11, 12...). Drawn in 9 even steps. Mega Bonanza pays double.
 const BONANZA_L1 = [[10000, 50000], [50000, 100000], [100000, 200000], [200000, 400000]];
 function bonanzaRange(r) { const k = Math.pow(4, lvlOf(r) - 1), [lo, hi] = BONANZA_L1[rndOf(r) - 1]; return [lo * k, hi * k]; }
+// Pocket +$3,000 / +$6,000 / +$10,000 double every round (user, 2026-12-11): round 1 pays the printed amount,
+// round 2 twice that, round 3 four times... going by the round you're about to play. All Cards shows round 1.
+const pocketAmt = u => u.bonus * (state === 'cards' ? 1 : Math.pow(2, level - 1));
+const cardName = u => u.bonus ? `Pocket +${money(pocketAmt(u))}` : u.name;
+// a short amount for small labels: $3K, $1.5M, $2.6B, $1.6T...
+function shortMoney(n) {
+  const units = ['', 'K', 'M', 'B', 'T', 'Qa', 'Qi', 'Sx', 'Sp', 'Oc', 'No', 'Dc'];
+  let k = 0; while (n >= 1000 && k < units.length - 1) { n /= 1000; k++; }
+  return '$' + (+n.toFixed(n >= 100 ? 0 : n >= 10 ? 1 : 2)) + units[k];
+}
 // The card text: during a game it names this round's amounts; on the All Cards screen it explains the climb
 function cardDesc(u) {
+  if (u.bonus && state !== 'cards') return `Pick any pocket, even a $0 one. It pays ${money(pocketAmt(u))} more.`;
   if (u.id === 'bonanza' && !u.amt && state !== 'cards') {
     const [lo, hi] = bonanzaRange(level);
     return `Every pocket pays ${money(lo)} to ${money(hi)} more.`;
@@ -879,7 +890,7 @@ function bonanzaAmt(r) {   // rounded to a tidy figure: the nearest 1% of the to
   return Math.round((lo + (hi - lo) * ((Math.random() * 9) | 0) / 8) / step) * step;
 }
 function applyUpgrade(u, target) {
-  lastPick = u.name;
+  lastPick = cardName(u);
   if (u.id !== 'stealer' && (!placing || placing.left === (placing.count || 1))) taken[u.id] = (taken[u.id] || 0) + 1;
   let stolen = null;
   if (target) switch (u.place) {
@@ -936,7 +947,7 @@ function applyUpgrade(u, target) {
   if (stolen) {
     banner = { text: 'POINT STEALER!', sub: `Each chip in the red pocket takes ${money(stealAmt(stolen))} this round (${STEAL_SHARE[Math.min(3, stolen.steal) - 1] * 100}% of the goal${perk('shield') ? ', halved by your shield' : ''})`, t: 0, color: STEAL_RED };
     sfx.bust();
-  } else if (banner) { banner.pick = u.name; banner.won = !!u.fromWheel; banner.t = 0; }
+  } else if (banner) { banner.pick = cardName(u); banner.won = !!u.fromWheel; banner.t = 0; }
 }
 function removable(p) { return p.base === 'normal' && !p.removed && !sticks.some(s => s.hole.a === p || s.hole.b === p); }
 function placeTargets() {
@@ -1506,7 +1517,7 @@ function drawBanner() {
   } else if (state === 'play' && goalHit) {
     msg = 'GOAL REACHED!  LET THE CHIPS FINISH'; col = C.gold;
   } else if (state === 'place' && placing) {
-    const nm = placing.name.toUpperCase();
+    const nm = cardName(placing).toUpperCase();
     msg = placing.id === 'guideWall' ? 'WALL: POINT BETWEEN TWO PEGS TO ADD ONE, OR AT A WALL TO REMOVE IT'
       : placing.place === 'hole' ? `${nm}: POINT BETWEEN TWO PEGS, OR AT A WALL TO SWAP IT`
       : placing.id.startsWith('removePeg') ? 'CLICK A PEG TO REMOVE IT'
@@ -2030,7 +2041,7 @@ function drawIcon(u, x, y) {
     if (id === 'warpPocket') {
       for (let k = 0; k < 3; k++) { ctx.strokeStyle = `rgba(176,125,255,${0.9 - k * 0.25})`; ctx.lineWidth = 3; ctx.beginPath(); ctx.ellipse(x, y + 4, 38 - k * 11, 16 - k * 4, 0, time * 3 + k, time * 3 + k + 4.5); ctx.stroke(); }
     } else {
-      const label = u.bonus ? '+$' + u.bonus / 1000 + 'K' : id === 'slotBoost' ? 'x1.5' : id === 'doubleSlot' ? 'x2' : id === 'jackpotPocket' ? 'x5' : '+2x';
+      const label = u.bonus ? '+' + shortMoney(pocketAmt(u)) : id === 'slotBoost' ? 'x1.5' : id === 'doubleSlot' ? 'x2' : id === 'jackpotPocket' ? 'x5' : '+2x';
       fitText(label, x, y + 4, 38, 92, u.bonus ? '#ffffff' : '#06121f', 'center', '900', 10);
     }
   } else if (id === 'goldFever') {
@@ -2078,7 +2089,7 @@ function drawCard(u, x, y, hov, i) {   // i < 0: no "press N" line (the card lis
     ctx.beginPath(); ctx.arc(x + CARD_W / 2, y + 148, 72, 0, Math.PI * 2);
     ctx.fillStyle = 'rgba(46,230,214,0.08)'; ctx.fill(); ctx.strokeStyle = 'rgba(255,197,61,0.5)'; ctx.lineWidth = 2; ctx.stroke();
     drawIcon(u, x + CARD_W / 2, y + 148);
-    fitText(u.name, x + CARD_W / 2, y + 260, 36, CARD_W - 30, '#ffffff', 'center', '900');
+    fitText(cardName(u), x + CARD_W / 2, y + 260, 36, CARD_W - 30, '#ffffff', 'center', '900');
     wrap(cardDesc(u), x + CARD_W / 2, y + 305, 22, CARD_W - 44, 'rgba(255,255,255,0.82)', 29);
     const how = u.id === 'stealer' ? 'happens by itself' : u.place ? (u.count ? `you place ${u.count}` : 'you place it') : 'added now';
     text(how, x + CARD_W / 2, y + CARD_H - 50, 20, u.id === 'stealer' ? STEAL_RED : u.place ? C.gold : C.teal, 'center', '800');
