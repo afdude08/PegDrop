@@ -184,7 +184,7 @@ const UPGRADES = [
   { id: 'pocket10', r: 3, name: 'Pocket +$10,000', desc: 'Pick any pocket, even a $0 one. It pays $10,000 more.', place: 'slot', bonus: 10000 },
   { id: 'slotBoost', r: 1, name: 'Pocket Boost', desc: 'All a pocket pays goes x1.5, bonuses included. A $0 pocket becomes $500.', place: 'slot' },
   { id: 'doubleSlot', r: 2, name: 'Double Pocket', desc: 'Doubles all a pocket pays, bonuses included. A $0 pocket becomes $1,000.', place: 'slot' },
-  { id: 'bonanza', r: 3, name: 'Bonanza', desc: 'Every pocket pays more: $10K to $50K in round 1, rising every round.' },
+  { id: 'bonanza', r: 3, name: 'Bonanza', desc: 'Every pocket pays more. $10K to $50K in round 1, and it grows every round.' },
   { id: 'warpPocket', r: 3, name: 'Warp Pocket', desc: '5 chips a round warp up top, +1 multiplier each. Stack it: +5 warps, +1 more.', place: 'slot' },
   { id: 'multPocket', r: 3, name: 'Multiplier Pocket', desc: 'Each chip landing here adds +2 to the round multiplier for the rest of the round.', place: 'slot' },
   // other
@@ -194,7 +194,6 @@ const UPGRADES = [
 // Death Match wheel prizes: all legendary, only won on the wheel, never in the card draft
 const WHEEL = [
   { id: 'megaBonanza', r: 5, wheel: 'MEGA|BONANZA', name: 'Mega Bonanza', desc: 'A double Bonanza: every pocket pays twice what a Bonanza would add this round.' },
-  { id: 'chips5', r: 5, wheel: '+5|CHIPS', name: '+5 Chips', desc: 'Five more chips in your stack, every round.' },
   { id: 'jackpotPocket', r: 5, wheel: 'JACKPOT|POCKET', name: 'Jackpot Pocket', desc: 'Once per run. A pocket pays x5, bonuses included. A $0 one pays $5,000.', place: 'slot' },
   { id: 'cloneStorm', r: 5, wheel: 'CLONE|STORM', name: 'Clone Storm', desc: 'Place or swap three pink clone walls.', place: 'hole', count: 3 },
   { id: 'goldenStack', r: 5, wheel: 'GOLDEN|STACK', name: 'Golden Stack', desc: 'Two more golden chips at the bottom of your stack, every round.' },
@@ -203,6 +202,8 @@ const WHEEL = [
   { id: 'multSurge', r: 5, wheel: 'MULTIPLIER|SURGE', name: 'Multiplier Surge', desc: 'Every round\'s starting multiplier is x5 for the rest of the game.' },
 ];
 const upgradeById = Object.fromEntries(UPGRADES.concat(WHEEL).map(u => [u.id, u]));
+// The Death Match wheel's 8 wedges: +5 Chips was swapped for a second Clone Storm (user, 2026-12-11)
+const DM_WHEEL = ['megaBonanza', 'cloneStorm', 'jackpotPocket', 'cloneStorm', 'goldenStack', 'midasTrio', 'goldFever', 'multSurge'].map(id => upgradeById[id]);
 // Perk Wheel (user, 2026-12-10): after a cleared round you can spin this instead of picking a card.
 // Good prizes, but one wedge is the Point Stealer: a random pocket turns red for the next round and
 // takes its amount away from your score instead of paying it.
@@ -865,6 +866,14 @@ let bonanzaWon = 0, bonanzaName = '';
 // (the Death Match keeps going as levels 11, 12...). Drawn in 9 even steps. Mega Bonanza pays double.
 const BONANZA_L1 = [[10000, 50000], [50000, 100000], [100000, 200000], [200000, 400000]];
 function bonanzaRange(r) { const k = Math.pow(4, lvlOf(r) - 1), [lo, hi] = BONANZA_L1[rndOf(r) - 1]; return [lo * k, hi * k]; }
+// The card text: during a game it names this round's amounts; on the All Cards screen it explains the climb
+function cardDesc(u) {
+  if (u.id === 'bonanza' && !u.amt && state !== 'cards') {
+    const [lo, hi] = bonanzaRange(level);
+    return `Every pocket pays ${money(lo)} to ${money(hi)} more.`;
+  }
+  return u.desc;
+}
 function bonanzaAmt(r) {   // rounded to a tidy figure: the nearest 1% of the top of the range
   const [lo, hi] = bonanzaRange(r), step = hi / 100;
   return Math.round((lo + (hi - lo) * ((Math.random() * 9) | 0) / 8) / step) * step;
@@ -909,8 +918,8 @@ function applyUpgrade(u, target) {
       bonanzaWon = u.amt; bonanzaName = 'MEGA BONANZA!';
       break;
     }
-    case 'bonanza': {   // on every pocket, sized to the round (see bonanzaRange)
-      const amt = bonanzaAmt(level);
+    case 'bonanza': {   // on every pocket, sized to the round (see bonanzaRange); a wheel Bonanza was already drawn
+      const amt = u.amt || bonanzaAmt(level);
       for (const sl of slots) { sl.bonus += amt; sl.v = slotValue(sl); sl.flash = 1; }
       bonanzaWon = amt; bonanzaName = 'BONANZA!';
       break;
@@ -1291,7 +1300,7 @@ function drawJackpot() {
 
 // ---------- Death Match prize wheel ----------
 // 8 wedges, wedge i centred at angle rot + i*WSEG from the pointer at the top
-const WSEG = Math.PI * 2 / WHEEL.length;
+const WSEG = Math.PI * 2 / DM_WHEEL.length;
 // Wedge sizes: on the Perk Wheel the clone and Warp wedges are half as wide, so half as likely
 // (user, 2026-12-10: they came up too often). The Death Match wheel keeps 8 equal wedges.
 const HALF_WEDGES = ['clonePegs3', 'cloneStorm', 'warpPocket'];
@@ -1312,7 +1321,7 @@ function openWheel() {
   rearm(); state = 'wheel';
   wheel = { rot: Math.random() * Math.PI * 2, spinning: false, result: -1, lastSeg: 0, first: level === LAST_ROUND + 1,
     // Jackpot Pocket is once per run (its x5 stacked without end): after that its wedge is a second Mega Bonanza
-    list: WHEEL.map(u => u.id === 'jackpotPocket' && taken.jackpotPocket ? WHEEL[0] : u) };
+    list: DM_WHEEL.map(u => u.id === 'jackpotPocket' && taken.jackpotPocket ? upgradeById.megaBonanza : u) };
 }
 function wheelAction() {
   if (!wheel) return;
@@ -1333,8 +1342,8 @@ function wheelAction() {
 }
 function spinResult() {
   const u = { ...wheel.list[wheel.pick] };
-  if (u.id === 'megaBonanza') {   // double what a Bonanza would add this round (user, 2026-12-11)
-    u.amt = 2 * bonanzaAmt(level);
+  if (u.id === 'bonanza' || u.id === 'megaBonanza') {   // drawn as the wheel stops, so the prize names it; Mega is double (user, 2026-12-11)
+    u.amt = (u.id === 'megaBonanza' ? 2 : 1) * bonanzaAmt(level);
     u.desc = `Every pocket pays ${money(u.amt)} more.`;
   }
   if (u.id === 'stealer') u.desc = `A random pocket turns red for a round. Each chip landing there takes ${[20, 40, 60][wheel.perk ? wheel.lvl : 0]}% of the round's goal.`;
@@ -2070,7 +2079,7 @@ function drawCard(u, x, y, hov, i) {   // i < 0: no "press N" line (the card lis
     ctx.fillStyle = 'rgba(46,230,214,0.08)'; ctx.fill(); ctx.strokeStyle = 'rgba(255,197,61,0.5)'; ctx.lineWidth = 2; ctx.stroke();
     drawIcon(u, x + CARD_W / 2, y + 148);
     fitText(u.name, x + CARD_W / 2, y + 260, 36, CARD_W - 30, '#ffffff', 'center', '900');
-    wrap(u.desc, x + CARD_W / 2, y + 305, 22, CARD_W - 44, 'rgba(255,255,255,0.82)', 29);
+    wrap(cardDesc(u), x + CARD_W / 2, y + 305, 22, CARD_W - 44, 'rgba(255,255,255,0.82)', 29);
     const how = u.id === 'stealer' ? 'happens by itself' : u.place ? (u.count ? `you place ${u.count}` : 'you place it') : 'added now';
     text(how, x + CARD_W / 2, y + CARD_H - 50, 20, u.id === 'stealer' ? STEAL_RED : u.place ? C.gold : C.teal, 'center', '800');
     if (!LITE && i >= 0) text(`press ${i + 1}`, x + CARD_W / 2, y + CARD_H - 22, 18, 'rgba(255,255,255,0.45)', 'center', '600');
