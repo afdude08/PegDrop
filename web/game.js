@@ -205,6 +205,8 @@ const WHEEL = [
   { id: 'bigBoard', r: 5, wheel: 'BIG BOARD|x10', name: 'Big Board', desc: 'Every pocket\'s own amount goes x10 for good. $1,000 becomes $10,000.' },
   { id: 'secondLife', r: 5, wheel: 'SECOND|CHANCE', name: 'Second Chance', desc: 'A free full stack the next time you come up short in the Death Match.' },
   { id: 'gemRefill', r: 5, wheel: 'GEM|REFILL', name: 'Gem Refill', desc: 'Your gems go back up to 250, if you have less.' },
+  // 3 Warp Pockets (user, 2026-12-12): took Golden Stack's wedge on the Perk Wheel's level 3, in the same purple
+  { id: 'warpPockets3', r: 5, wheel: '3 WARP|POCKETS', name: '3 Warp Pockets', desc: 'Place three Warp Pockets. Each warps 5 chips a round, +1 multiplier each.', place: 'slot', count: 3 },
   { id: 'multSurge', r: 5, wheel: 'MULTIPLIER|SURGE', name: 'Multiplier Surge', desc: 'Every round\'s starting multiplier is x5 for the rest of the game.' },
 ];
 const upgradeById = Object.fromEntries(UPGRADES.concat(WHEEL).map(u => [u.id, u]));
@@ -230,7 +232,7 @@ const PERK_LEVELS = [PERK_WHEEL,
   perkWedges([['bonanza', 'BONANZA|'], ['clonePegs3', '3 CLONE|PEGS'], ['cloneStorm', 'CLONE|STORM'], ['doubleSlot', 'DOUBLE|POCKET'],
     ['goldenStack', 'GOLDEN|STACK'], ['warpPocket', 'WARP|POCKET'], ['multPocket', 'MULTIPLIER|POCKET']]),
   perkWedges([['megaBonanza', 'MEGA|BONANZA'], ['clonePegs3', '3 CLONE|PEGS'], ['jackpotDrop', 'JACKPOT|SLOTS'], ['cloneStorm', 'CLONE|STORM'],
-    ['goldenStack', 'GOLDEN|STACK'], ['midasTrio', 'MIDAS|TRIO'], ['multSurge', 'MULTIPLIER|SURGE']])];
+    ['warpPockets3', '3 WARP|POCKETS'], ['midasTrio', 'MIDAS|TRIO'], ['multSurge', 'MULTIPLIER|SURGE']])];
 const PERK_LEVEL_COLORS = [PERK_COLORS,
   ['#0f8f86', '#c2187a', '#d9a400', '#3d4fd6', '#7a2bd6', '#2f9f4f', '#b0206a'],
   ['#ff8a3d', '#c2187a', '#e0a800', '#0f8f86', '#7a2bd6', '#d97a00', '#b0206a']];
@@ -979,7 +981,7 @@ function slotEffect(id, s) {
   else if (id === 'jackpotPocket') s.jack = (s.jack || 0) + 1;
   else if (id === 'slotBoost') s.boost++;
   else if (id === 'doubleSlot') s.dbl++;
-  else if (id === 'warpPocket') s.warp++;
+  else if (id === 'warpPocket' || id === 'warpPockets3') s.warp++;
   else if (id === 'multPocket') s.multP++;
   s.v = slotValue(s);
 }
@@ -2073,7 +2075,7 @@ function drawPlacement() {
     rrect(t.x - SLOT_W / 2 + 4, DIV_TOP + 2, SLOT_W - 8, FLOOR - DIV_TOP - 4, 10);
     ctx.fillStyle = 'rgba(255,197,61,0.25)'; ctx.fill(); ctx.strokeStyle = C.gold; ctx.lineWidth = 3; ctx.stroke();
     const after = { ...t }; slotEffect(placing.id, after);
-    const label = placing.id === 'warpPocket' ? (t.warp ? `WARP ${5 * t.warp} → ${5 * (t.warp + 1)} A ROUND · +${t.warp + 1} EACH` : 'NEW WARP: 5 A ROUND') : placing.id === 'multPocket' ? '+2 MULTIPLIER' : money(t.v) + '  →  ' + money(after.v);
+    const label = placing.id === 'warpPocket' || placing.id === 'warpPockets3' ? (t.warp ? `WARP ${5 * t.warp} → ${5 * (t.warp + 1)} A ROUND · +${t.warp + 1} EACH` : 'NEW WARP: 5 A ROUND') : placing.id === 'multPocket' ? '+2 MULTIPLIER' : money(t.v) + '  →  ' + money(after.v);
     text(label, t.x, DIV_TOP - 24, 30, C.gold, 'center', '900', 14);
   }
 }
@@ -2259,8 +2261,10 @@ function drawIcon(u, x, y) {
     if (kind === 'clone') { drawChip(x - 22, y + 10, C.teal, '', 0.9, 0, 8); drawChip(x + 22, y - 10, C.teal, '', 0.9, 0, 8); }
   } else if (u.place === 'slot') {
     rrect(x - 52, y - 34, 104, 76, 12);
-    ctx.fillStyle = id === 'warpPocket' ? '#2a1850' : slotColor(u.bonus ? 0 : id === 'multPocket' ? 10000 : 500); ctx.fill();
-    if (id === 'warpPocket') {
+    const warpy = id === 'warpPocket' || id === 'warpPockets3';
+    ctx.fillStyle = warpy ? '#2a1850' : slotColor(u.bonus ? 0 : id === 'multPocket' ? 10000 : 500); ctx.fill();
+    if (warpy) {
+      if (id === 'warpPockets3') text('x3', x + 40, y - 40, 30, C.gold, 'center', '900', 10);
       for (let k = 0; k < 3; k++) { ctx.strokeStyle = `rgba(176,125,255,${0.9 - k * 0.25})`; ctx.lineWidth = 3; ctx.beginPath(); ctx.ellipse(x, y + 4, 38 - k * 11, 16 - k * 4, 0, time * 3 + k, time * 3 + k + 4.5); ctx.stroke(); }
     } else {
       const label = u.bonus ? '+' + shortMoney(pocketAmt(u)) : id === 'slotBoost' ? 'x1.5' : id === 'doubleSlot' ? 'x2' : id === 'jackpotPocket' ? 'x5' : '+2x';
@@ -2445,7 +2449,7 @@ function drawScreens() {
     rrect(CX - CONT_W / 2, CONT_Y - CONT_H / 2, CONT_W, CONT_H, CONT_H / 2);
     ctx.fillStyle = can ? (hov ? '#145a6b' : '#0c3442') : 'rgba(255,255,255,0.05)'; ctx.fill();
     ctx.lineWidth = 3; ctx.strokeStyle = can ? (hov ? C.gold : C.teal) : 'rgba(255,255,255,0.15)'; ctx.stroke();
-    fitText(can ? (cost ? `CONTINUE: FULL STACK (${fullStack().length} CHIPS) FOR ◆ ${cost} GEMS  (press C)` : `SECOND CHANCE: STACK REFILLED  (press C)`) : `A full stack costs ◆ ${cost} gems  ·  you have ${gems}`,
+    fitText(can ? (cost ? `CONTINUE: STACK REFILLED FOR ◆ ${cost}  (press C)` : `SECOND CHANCE: STACK REFILLED  (press C)`) : `A full stack costs ◆ ${cost} gems  ·  you have ${gems}`,
       CX, CONT_Y + 1, can ? 28 : 24, CONT_W - 50, can ? '#ffffff' : 'rgba(255,255,255,0.4)', 'center', '800');
     if (time - overAt > 1.0 && Math.sin(time * 4) > -0.3) text(can ? 'or press Space to start a new run' : 'Click or press Space to play again', CX, 885, can ? 30 : 42, C.gold, 'center', '800', 20);
     button('shop', 'GEM SHOP  (press G)', CX - 420, 950, 400, 64, '#3fd8ff', true, 26);
@@ -2542,7 +2546,7 @@ function drawShop() {
 // ---------- All the cards (user, 2026-12-10): every card as it looks, 10 to a page ----------
 const onPerk = id => PERK_LEVELS.some(l => l.some(p => p.id === id));
 const CATALOG = UPGRADES.slice().sort((a, b) => a.r - b.r).map(u => ({ u, tag: onPerk(u.id) ? 'ALSO ON THE PERK WHEEL' : '' }))
-  .concat(WHEEL.map(u => ({ u, tag: !DM_WHEEL.includes(u) ? 'PERK WHEEL ONLY' : onPerk(u.id) ? 'DEATH MATCH + PERK WHEEL' : 'DEATH MATCH WHEEL ONLY' })),
+  .concat(WHEEL.map(u => ({ u, tag: u.id === 'warpPockets3' ? 'PERK WHEEL LEVEL 3 ONLY' : !DM_WHEEL.includes(u) ? 'PERK WHEEL ONLY' : onPerk(u.id) ? 'DEATH MATCH + PERK WHEEL' : 'DEATH MATCH WHEEL ONLY' })),
     [{ u: JACKPOT_DROP, tag: 'PERK WHEEL LEVEL 3 ONLY' }]);
 const CAT_PER = 10, CAT_K = 0.7;
 let catPage = 0;
