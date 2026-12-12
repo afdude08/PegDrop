@@ -41,8 +41,15 @@ const BASE_VALUES = [100, 500, 1000, 0, 10000, 0, 1000, 500, 100];
 
 const C = {
   teal: '#2ee6d6', gold: '#ffc53d', pink: '#ff4fae', ring: '#9fe8ff', ink: '#06121f',
-  violet: '#b07dff', green: '#5dff8f', midas: '#fff1a8', bezelA: '#0f5361', bezelB: '#062a35',
+  violet: '#b07dff', green: '#5dff8f', midas: '#ff7a1a', bezelA: '#0f5361', bezelB: '#062a35',
+  // Doubled rows (both side lights hit): x2, x4, x8 and up (user, 2026-12-12: one colour scheme for the whole game)
+  row: ['#ff2e2e', '#4f6bff', '#ffffff'],
 };
+// The peg colour scheme (user, 2026-12-12: Midas, gold pegs and lit rows all looked the same yellow):
+//   plain pegs ice white · gold peg (x2 the chip) GOLD, the only yellow on the board · Midas peg ORANGE star
+//   clone pink · bonus ring light cyan · bouncy violet · magnet green
+//   side lights and doubled rows RED (x2), BLUE (x4), WHITE-HOT (x8 and up); a plain peg flashes white when hit
+const rowCol = m => m >= 8 ? C.row[2] : m >= 4 ? C.row[1] : m >= 2 ? C.row[0] : null;
 const CHIP_COLORS = ['#c3ccd6'];   // plain chips are all silver; golden and charging chips keep their own colors
 const RARITY = {
   1: { stars: '★', name: 'COMMON', color: C.teal, weight: 10, bg: '#103a4d' },
@@ -113,7 +120,7 @@ function lightTooth(t) {
   if (!o.lit) return;
   rowMult[t.row] *= 2; t.lit = o.lit = false;
   for (const p of playPegs) if (p.row === t.row) p.flash = 1;
-  popups.push({ x: CX, y: t.y - 28, text: `ROW x${rowMult[t.row]}`, color: C.gold, size: 40, t: 0 });
+  popups.push({ x: CX, y: t.y - 28, text: `ROW x${rowMult[t.row]}`, color: rowCol(rowMult[t.row]), size: 40, t: 0 });
   sfx.goal();
 }
 function toothCollide(b, t) {
@@ -1890,21 +1897,22 @@ function drawPeg(p) {
       break;
     }
     case 'midas':
-      ctx.shadowColor = C.gold; ctx.shadowBlur = 20;
+      ctx.shadowColor = C.midas; ctx.shadowBlur = 20;
       ctx.fillStyle = C.midas; starPath(x, y, p.r + 6, p.r - 1); ctx.fill();
+      ctx.fillStyle = '#ffe2c8'; ctx.beginPath(); ctx.arc(x, y, 2.5, 0, Math.PI * 2); ctx.fill();
       ctx.shadowBlur = 0;
       ctx.save(); ctx.translate(x, y); ctx.rotate(time * 1.5);
-      ctx.strokeStyle = 'rgba(255,241,168,0.5)'; ctx.lineWidth = 1.5; ctx.setLineDash([4, 5]);
+      ctx.strokeStyle = 'rgba(255,122,26,0.6)'; ctx.lineWidth = 1.5; ctx.setLineDash([4, 5]);
       ctx.beginPath(); ctx.arc(0, 0, p.r + 10, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
       ctx.restore();
       break;
     default: {
-      // a plain peg in a doubled row changes colour: orange at x2, red at x4, blue from x8 up
+      // a plain peg in a doubled row changes colour: red at x2, blue at x4, white-hot from x8 up (see C.row)
       const m = state === 'play' ? (rowMult[p.row] || 1) : 1;
-      const rc = m >= 8 ? '#4fa3ff' : m >= 4 ? '#ff3b5c' : m >= 2 ? '#ff8a3d' : null;
-      if (rc && f === 0) { glowDot(x, y, p.r + 1, rc, 12); break; }
-      if (f > 0) { ctx.shadowColor = rc || C.gold; ctx.shadowBlur = 22 * f; }
-      ctx.fillStyle = f > 0 ? `rgb(${210 + 45 * f},${225 + 5 * f},${240 - 120 * f})` : '#cfe4f2';
+      const rc = rowCol(m);
+      if (rc && f === 0) { glowDot(x, y, p.r + 1, rc, m >= 8 ? 20 : 12); break; }
+      if (f > 0) { ctx.shadowColor = rc || '#ffffff'; ctx.shadowBlur = 22 * f; }
+      ctx.fillStyle = f > 0 ? `rgb(${207 + 48 * f},${228 + 27 * f},${242 + 13 * f})` : '#cfe4f2';   // flashes white, never gold
       ctx.beginPath(); ctx.arc(x, y, p.r + f * 2.5, 0, Math.PI * 2); ctx.fill();
       ctx.shadowBlur = 0;
     }
@@ -1944,14 +1952,14 @@ function drawTeeth() {
     ctx.beginPath(); ctx.moveTo(bx, t.y - 17); ctx.lineTo(tip, t.y); ctx.lineTo(bx, t.y + 17); ctx.closePath();
     ctx.lineJoin = 'round';
     if (on) {
-      ctx.fillStyle = C.gold; ctx.shadowColor = C.gold; ctx.shadowBlur = 20 + 14 * t.litFlash; ctx.fill(); ctx.shadowBlur = 0;
-      ctx.lineWidth = 2; ctx.strokeStyle = '#fff6d0'; ctx.stroke();
+      ctx.fillStyle = C.row[0]; ctx.shadowColor = C.row[0]; ctx.shadowBlur = 20 + 14 * t.litFlash; ctx.fill(); ctx.shadowBlur = 0;
+      ctx.lineWidth = 2; ctx.strokeStyle = '#ffd0d8'; ctx.stroke();
     } else {
-      ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(255,197,61,0.55)'; ctx.stroke();
+      ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(255,59,92,0.5)'; ctx.stroke();
     }
     ctx.lineJoin = 'miter';
     const m = play ? rowMult[t.row] : 1;
-    if (m > 1) fitText('x' + m, t.wx - t.side * 12, t.y, 15, 24, C.gold, 'center', '900');
+    if (m > 1) fitText('x' + m, t.wx - t.side * 12, t.y, 15, 24, rowCol(m), 'center', '900');
   }
 }
 function drawBoard() {
@@ -2301,7 +2309,7 @@ function drawIcon(u, x, y) {
     [[-34, 14], [0, -16], [34, 14]].forEach(([dx, dy]) => drawPeg({ x: x + dx, y: y + dy, r: 11, type: 'gold', base: 'x', flash: 0 }));
   } else if (id === 'bonanza' || id === 'megaBonanza') {
     for (let k = 0; k < 5; k++) { rrect(x - 62 + k * 25, y + 4, 22, 34, 5); ctx.fillStyle = slotColor([100, 1000, 10000, 1000, 100][k]); ctx.fill(); }
-    text(id === 'megaBonanza' ? '+$$$$' : '+$$$', x, y - 22, 44, C.gold, 'center', '900', 16);
+    text(id === 'megaBonanza' ? '$$' : '$', x, y - 22, 48, C.gold, 'center', '900', 16);   // user, 2026-12-12: one $ for Bonanza, two for Mega, no +
   } else if (id === 'bigMult') {
     text('x16', x, y, 64, C.gold, 'center', '900', 22);
   }
@@ -2720,13 +2728,13 @@ const TUT = [
   { title: 'SPECIAL PEGS AND LIGHTS', lines: () => [
       'Gold pegs double a chip. Pink pegs and pink walls make a copy of it. Rings pay a bonus.',
       'Land a chip in all 9 pockets in one round and every pocket pays double. Do it again for x4.',
-      'The triangles on the side walls light up too: light both sides of a row and its pegs pay double.'],
+      'The triangles on the side walls light up red: light both sides of a row and its pegs turn red and pay double.'],
     art(x, y) {
       const items = [['gold', 'doubles'], ['pink', 'copies'], ['ring', 'bonus'], ['w:clone', 'copies'], ['light', 'lights']];
       items.forEach(([k, label], i) => {
         const px = x + (i - 2) * 190, py = y - 20;
         ctx.save(); ctx.translate(px, py); ctx.scale(3, 3); ctx.translate(-px, -py);
-        if (k === 'light') { ctx.beginPath(); ctx.moveTo(px - 12, py - 8); ctx.lineTo(px + 12, py - 8); ctx.lineTo(px, py + 9); ctx.closePath(); ctx.fillStyle = C.gold; ctx.fill(); }
+        if (k === 'light') { ctx.beginPath(); ctx.moveTo(px - 12, py - 8); ctx.lineTo(px + 12, py - 8); ctx.lineTo(px, py + 9); ctx.closePath(); ctx.fillStyle = C.row[0]; ctx.fill(); }
         else if (k.startsWith('w:')) drawStick(demoStick(px, py, -0.7, 'clone', 14));
         else drawPeg({ x: px, y: py, r: PR, type: k, base: k, flash: 0, used: false });
         ctx.restore();
