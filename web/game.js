@@ -300,7 +300,7 @@ function buyPerk(i) {
   if (lvl >= it.costs.length || gems < it.costs[lvl]) return;
   addGems(-it.costs[lvl]);
   owned[it.id] = lvl + 1; localStorage.setItem('pegdrop.shop', JSON.stringify(owned));
-  if (screenFrom === 'over') {   // a run that can still continue gets it now (a new run reads perk() itself)
+  if (RUN_STATES.includes(shopFrom)) {   // bought during a game: it counts in that game too (a new game reads perk() itself)
     if (it.id === 'chip') chipsPerLevel++;
     else if (it.id === 'gold') goldCount++;
     else if (it.id === 'golden' && !specials.includes('golden')) specials.push('golden');
@@ -474,7 +474,21 @@ function openScreen(s) { screenFrom = state; state = s; }
 let boardFrom = 'title';
 function openBoard() { if (state === 'board' || state === 'name') return; boardFrom = state; state = 'board'; }
 function closeBoard() { state = boardFrom; }
-function closeScreen() { state = screenFrom === 'over' ? 'over' : 'title'; }
+function closeScreen() { state = state === 'shop' ? shopFrom : screenFrom === 'over' ? 'over' : 'title'; }
+// The Gem Shop opens from the gem counter at the top right too (user, 2026-12-12), mid-game included: it keeps
+// its own way back (shopFrom), and the game waits underneath while it is open.
+const RUN_STATES = ['play', 'place', 'upgrade', 'wheel', 'over'];
+let shopFrom = 'title';
+function canOpenShop() {
+  if (['shop', 'name', 'tut', 'news', 'jackpot', 'cards'].includes(state)) return false;
+  if (state === 'wheel' && wheel && (wheel.spinning || wheel.result >= 0)) return false;   // not while a wheel turns or shows its prize
+  return true;
+}
+function openShop() {
+  if (!canOpenShop()) return;
+  if (state === 'board') state = boardFrom;   // the shop takes the leaderboard's place
+  shopFrom = state; state = 'shop';
+}
 
 function startLevel() {
   goal = goalNow(level);
@@ -1065,7 +1079,7 @@ function pressBtn(id) {
   sfx.card();
   if (id === 'play') startGame();
   else if (id === 'tut') openTut('title');
-  else if (id === 'shop') openScreen(id);
+  else if (id === 'shop' || id === 'gems') openShop();
   else if (id === 'board') openBoard();
   else if (id === 'back') closeScreen();
   else if (id === 'boardClose') closeBoard();
@@ -1113,7 +1127,7 @@ addEventListener('keydown', e => {
   } else if (state === 'upgrade' && /^Digit[123]$/.test(e.code)) { audioOn(); chooseOffer(+e.code.slice(5) - 1); }
   else if (state === 'upgrade' && e.code === 'KeyR') { audioOn(); reroll(); }
   else if (state === 'over' && e.code === 'KeyC') { audioOn(); continueRun(); }
-  else if ((state === 'title' || state === 'over') && e.code === 'KeyG') { audioOn(); openScreen('shop'); }
+  else if ((state === 'title' || state === 'over') && e.code === 'KeyG') { audioOn(); openShop(); }
   else if (e.code === 'KeyL') { audioOn(); state === 'board' ? closeBoard() : openBoard(); }
   else if (state === 'title' && e.code === 'KeyH') { audioOn(); openTut('title'); }
   else if (state === 'shop' && /^Digit[1-5]$/.test(e.code)) { audioOn(); buyPerk(+e.code.slice(5) - 1); }
@@ -1143,6 +1157,9 @@ let acc = 0, prev = performance.now();
 const STEP = 1 / 240;
 function update(dt) {
   if (state === 'board') return;   // the leaderboard pauses everything, the game clock included, so nothing moves on underneath
+  if (state === 'shop' && RUN_STATES.includes(shopFrom)) {   // the shop pauses the game too; only its own glow keeps moving
+    time += dt; gemFlash = Math.max(0, gemFlash - dt * 1.5); return;
+  }
   time += dt;
   if (keys.ArrowLeft || keys.KeyA) aimX = clampAim(aimX - 650 * dt);
   if (keys.ArrowRight || keys.KeyD) aimX = clampAim(aimX + 650 * dt);
@@ -1177,8 +1194,11 @@ function update(dt) {
   parts = parts.filter(p => p.t < p.life);
   if (banner) { banner.t += dt * (banner.pick ? 0.6 : 1); if (banner.t > 2) banner = null; }
 
+  if (state === 'jackpot' && jp && jp.phase !== 'drop') jpSlide(dt);   // the rows keep sliding while you aim
   if (state === 'jackpot' && jp && jp.phase === 'drop') {
-    let a = dt;
+    // the last two rows play at half speed, for suspense
+    jp.slow = jp.ball && jp.ball.y > JP.rowTop + (JP.rows - 2.5) * JP.rowH;
+    let a = dt * (jp.slow ? 0.5 : 1);
     while (a > 0 && jp.phase === 'drop') { const h = Math.min(a, 1 / 240); stepJackpot(h); a -= h; }
   }
   if (state === 'wheel' && wheel && wheel.spinning) {
@@ -1243,19 +1263,31 @@ const JP_N = 11, JP_JW = 80, JP_W = (JP.r - JP.l - JP_JW) / (JP_N - 1);   // the
 const JP_EDGES = [JP.l]; for (let i = 0; i < JP_N; i++) JP_EDGES.push(JP_EDGES[i] + (i === 5 ? JP_JW : JP_W));
 const jpPocketAt = x => { for (let i = 0; i < JP_N; i++) if (x < JP_EDGES[i + 1]) return i; return JP_N - 1; };
 const JP_SHARES = [0.5, 0.05, 0.2, 0.1, 0.3, 'J', 0.3, 0.1, 0.2, 0.05, 0.5];
+// Jackpot board (user, 2026-12-12, "build it" on Claude's plan): the original staggered layout, each row exactly half
+// a gap across from the one above, and the whole field sways side to side together so the stagger never breaks.
+// Tried first: rows sliding or swaying in opposite directions. Any break in the stagger makes zigzag lanes that
+// funnel the chip straight down (aiming at the middle won the Jackpot 37-60% of the time, against 18% on the still
+// board). Swaying together keeps it at about 18% aiming at the middle and 6% aiming anywhere.
+let JP_SWAY = 18, JP_SWING = 3;   // px each way, seconds for one full swing
 const jpPegs = [];
 for (let r = 0; r < JP.rows; r++) {
-  const y = JP.rowTop + r * JP.rowH;
-  for (let x = JP.l + (r % 2 ? JP.sp : JP.sp / 2); x < JP.r - 20; x += JP.sp) jpPegs.push({ x, y, flash: 0 });
+  const y = JP.rowTop + r * JP.rowH, dir = 1;
+  for (let x0 = JP.l + (r % 2 ? JP.sp : JP.sp / 2); x0 < JP.r - 20; x0 += JP.sp) jpPegs.push({ x0, x: x0, y, dir, vx: 0, flash: 0 });
+}
+function jpSlide(dt) {
+  jp.clock += dt;
+  const w = Math.PI * 2 / JP_SWING, s = Math.sin(w * jp.clock), c = Math.cos(w * jp.clock);
+  for (const p of jpPegs) { p.x = p.x0 + p.dir * JP_SWAY * s; p.vx = p.dir * JP_SWAY * w * c; }
 }
 const jpTops = JP_EDGES.slice(1, -1).map(x => ({ x, y: JP.pTop }));   // tops of the pocket walls
 let jp = null;
 const jpClamp = x => Math.max(JP.l + JP.R + 6, Math.min(JP.r - JP.R - 6, x));
 function openJackpot() {
   const base = Math.max(1, total), round2 = v => v >= 1000 ? Math.round(v / 100) * 100 : Math.round(v);
-  jp = { phase: 'aim', base, ball: null, won: -1, doneAt: 0,
+  jp = { phase: 'aim', base, ball: null, won: -1, doneAt: 0, clock: 0,
     pockets: JP_SHARES.map(sh => sh === 'J' ? { jack: true, v: base } : { share: sh, v: round2(base * sh) }) };
   for (const p of jpPegs) p.flash = 0;
+  jpSlide(0);
   state = 'jackpot'; confetti(); sfx.big();
 }
 function jackpotAction() {
@@ -1265,12 +1297,12 @@ function jackpotAction() {
     jp.phase = 'drop'; sfx.drop();
   } else if (jp.phase === 'done' && time - jp.doneAt > 1) finishJackpot();
 }
-function jpBounce(b, px, py, rad, rest) {
+function jpBounce(b, px, py, rad, rest, pvx = 0) {   // pvx: a sliding peg's own speed, so it carries the chip along
   const dx = b.x - px, dy = b.y - py, m = JP.R + rad, d2 = dx * dx + dy * dy;
   if (d2 >= m * m || d2 === 0) return 0;
   const d = Math.sqrt(d2), nx = dx / d, ny = dy / d;
   b.x = px + nx * m; b.y = py + ny * m;
-  const vn = b.vx * nx + b.vy * ny;
+  const vn = (b.vx - pvx) * nx + b.vy * ny;
   if (vn >= 0) return 0;
   b.vx -= (1 + rest) * vn * nx; b.vy -= (1 + rest) * vn * ny;
   b.vx += (Math.random() - 0.5) * JP_JIT;
@@ -1282,9 +1314,10 @@ function stepJackpot(h) {
   b.vy += 1500 * h;
   const sp = Math.hypot(b.vx, b.vy); if (sp > 1300) { b.vx *= 1300 / sp; b.vy *= 1300 / sp; }
   b.x += b.vx * h; b.y += b.vy * h;
+  jpSlide(h);
   for (const p of jpPegs) {
     if (Math.abs(b.x - p.x) > 40 || Math.abs(b.y - p.y) > 40) continue;
-    const vn = jpBounce(b, p.x, p.y, JP.pr, 0.5);
+    const vn = jpBounce(b, p.x, p.y, JP.pr, 0.5, p.vx);
     if (vn > 0) { p.flash = 1; if (vn > 80) tick(4, vn); }
   }
   for (const t of jpTops) jpBounce(b, t.x, t.y, 4, 0.4);
@@ -1305,6 +1338,10 @@ function jpLand(i) {
   const pk = jp.pockets[i];
   jp.won = i; jp.phase = 'done'; jp.doneAt = time;
   total += pk.v;
+  // a burst of sparks from the pocket (bigger for the Jackpot); drawn on the Jackpot screen itself
+  const cx = (JP_EDGES[i] + JP_EDGES[i + 1]) / 2, n = pk.jack ? 140 : 50;
+  jp.sparks = Array.from({ length: n }, () => { const a = -Math.PI / 2 + (Math.random() - 0.5) * 2.2, v = 300 + Math.random() * (pk.jack ? 900 : 500);
+    return { x: cx, y: JP.pTop, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 1 + Math.random() * 0.8, t: 0, col: pk.jack ? [C.gold, '#ffffff', C.gold][(Math.random() * 3) | 0] : ['#ffffff', C.teal, C.gold][(Math.random() * 3) | 0] }; });
   runBestDrop = Math.max(runBestDrop, pk.v); bestDrop = Math.max(bestDrop, pk.v);
   if (pk.jack) { confetti(); confetti(); } else confetti();
   sfx.big();
@@ -1319,7 +1356,7 @@ function finishJackpot() {
 function drawJackpot() {
   ctx.fillStyle = 'rgba(3,10,18,0.96)'; ctx.fillRect(0, 0, W, H);
   text('JACKPOT DROP', CX, 62, 76, C.gold, 'center', '900', 30);
-  fitText(jp.phase === 'aim' ? `One chip. Land in the middle and your run total of ${money(jp.base)} doubles!` : jp.phase === 'drop' ? 'Here it goes...' : '',
+  fitText(jp.phase === 'aim' ? `One chip. Land in the middle and your run total of ${money(jp.base)} doubles!` : jp.phase === 'drop' ? (jp.slow ? 'Come on...' : 'Here it goes...') : '',
     CX, 122, 28, W - 200, '#ffffff', 'center', '600');
   rrect(JP.l - 30, 148, JP.r - JP.l + 60, JP.pBot - 148 + 30, 30);
   const g = ctx.createLinearGradient(0, 148, 0, JP.pBot + 30); g.addColorStop(0, '#0b2c3c'); g.addColorStop(1, '#061520');
@@ -1333,9 +1370,13 @@ function drawJackpot() {
   jp.pockets.forEach((pk, i) => {
     const x0 = JP_EDGES[i], pw = JP_EDGES[i + 1] - x0, won = jp.won === i;
     const col = pk.jack ? C.gold : pk.share >= 0.5 ? '#2fd47f' : pk.share >= 0.3 ? '#3f8cff' : pk.share >= 0.2 ? '#7a5cff' : pk.share >= 0.1 ? '#5b6f8f' : '#22262e';
+    // near the bottom, the pocket under the chip (and its neighbours, a little) glows; the Jackpot always pulses
+    const under = jp.phase === 'drop' && jp.ball && jp.ball.y > JP.rowTop + (JP.rows - 4) * JP.rowH ? Math.max(0, 1 - Math.abs(jpPocketAt(jp.ball.x) - i) * 0.6) : 0;
     rrect(x0 + 5, JP.pTop + 8, pw - 10, JP.pBot - JP.pTop - 8, 14);
     ctx.fillStyle = col; ctx.globalAlpha = won ? 0.75 + 0.25 * Math.sin(time * 10) : 0.85; ctx.fill(); ctx.globalAlpha = 1;
-    if (pk.jack || won) { ctx.lineWidth = 4; ctx.strokeStyle = '#ffffff'; ctx.shadowColor = col; ctx.shadowBlur = 30; ctx.stroke(); ctx.shadowBlur = 0; }
+    if (under > 0) { ctx.globalAlpha = 0.35 * under; ctx.fillStyle = '#ffffff'; ctx.fill(); ctx.globalAlpha = 1; }
+    const glow = pk.jack ? 22 + 18 * Math.sin(time * 5) : 30;
+    if (pk.jack || won || under > 0.5) { ctx.lineWidth = 4; ctx.strokeStyle = '#ffffff'; ctx.shadowColor = pk.jack ? C.gold : col; ctx.shadowBlur = glow + 20 * under; ctx.stroke(); ctx.shadowBlur = 0; }
     const tc = pk.jack ? '#06121f' : '#ffffff';
     if (pk.jack) { fitText('JACK', x0 + pw / 2, JP.pTop + 36, 22, pw - 14, tc, 'center', '900'); fitText('POT', x0 + pw / 2, JP.pTop + 60, 22, pw - 14, tc, 'center', '900'); fitText('x2', x0 + pw / 2, JP.pTop + 98, 34, pw - 14, tc, 'center', '900'); }
     else {
@@ -1354,12 +1395,18 @@ function drawJackpot() {
     if (Math.sin(time * 4) > -0.3) text('Click or press Space to drop your chip', CX, 1058, 26, C.gold, 'center', '800', 14);
   }
   if (jp.ball) drawChip(jp.ball.x, jp.ball.y, C.gold, '★', 1, jp.ball.x / 20, JP.R, true);
+  if (jp.sparks) {
+    const t = time - jp.doneAt;   // worked out from the clock, so they fly the same at any frame rate
+    for (const p of jp.sparks) { if (t >= p.life) continue; ctx.globalAlpha = 1 - t / p.life; ctx.fillStyle = p.col; ctx.fillRect(p.x + p.vx * t - 4, p.y + p.vy * t + 450 * t * t - 4, 8, 8); }
+    ctx.globalAlpha = 1;
+  }
   if (jp.phase === 'done') {
     const pk = jp.pockets[jp.won];
+    const k = Math.min(1, (time - jp.doneAt) / 1.2), shown = pk.v * (1 - Math.pow(1 - k, 3));   // the prize counts up
     rrect(CX - 460, 440, 920, 200, 30); ctx.fillStyle = 'rgba(4,13,23,0.92)'; ctx.fill();
     ctx.lineWidth = 5; ctx.strokeStyle = C.gold; ctx.shadowColor = C.gold; ctx.shadowBlur = 30; ctx.stroke(); ctx.shadowBlur = 0;
     text(pk.jack ? 'JACKPOT!' : 'YOU WON', CX, 500, pk.jack ? 80 : 56, C.gold, 'center', '900', 26);
-    fitText(`+${money(pk.v)}${pk.jack ? '  ·  run total doubled!' : ''}`, CX, 572, 44, 860, '#ffffff', 'center', '900');
+    fitText(`+${money(k < 1 ? Math.round(shown) : pk.v)}${pk.jack && k >= 1 ? '  ·  run total doubled!' : ''}`, CX, 572, 44, 860, '#ffffff', 'center', '900');
     if (time - jp.doneAt > 1 && Math.sin(time * 4) > -0.3) text('Click or press Space to play on', CX, 616, 22, C.gold, 'center', '800');
   }
 }
@@ -2325,6 +2372,10 @@ function drawGems() {
   drawGemIcon(x + 40, y + h / 2 + 2, 21 * (1 + 0.3 * f));
   fitText(String(gems), x + 74, y + h / 2 + 1, 38, 92, '#ffffff', 'left', '900');
   text('GEMS', x + w - 22, y + h / 2 + 2, 18, '#8fe9ff', 'right', '800');
+  if (canOpenShop()) {   // click it for the Gem Shop
+    if (!LITE && mx >= x && mx <= x + w && my >= y && my <= y + h) { rrect(x, y, w, h, h / 2); ctx.lineWidth = 3; ctx.strokeStyle = '#ffffff'; ctx.stroke(); }
+    btns.push({ id: 'gems', x, y, w, h });
+  }
 }
 
 // ---------- Gem shop ----------
@@ -2332,7 +2383,7 @@ const SH_W = 440, SH_H = 270, SH_GAP = 40, SH_Y = 250;
 function drawShop() {
   ctx.fillStyle = 'rgba(3,10,18,0.9)'; ctx.fillRect(0, 0, W, H);
   text('GEM SHOP', CX, 120, 86, '#3fd8ff', 'center', '900', 30);
-  text(screenFrom === 'over' ? 'Perks are yours for good, and count straight away if you continue this game.' : 'Perks are yours for good. They start with your next game.', CX, 196, 30, 'rgba(255,255,255,0.75)', 'center', '600');
+  text(shopFrom === 'over' ? 'Perks are yours for good, and count straight away if you continue this game.' : RUN_STATES.includes(shopFrom) ? 'Perks are yours for good, and count in this game from the next round.' : 'Perks are yours for good. They start with your next game.', CX, 196, 30, 'rgba(255,255,255,0.75)', 'center', '600');
   SHOP.forEach((it, i) => {
     const inRow = Math.min(3, SHOP.length - ((i / 3) | 0) * 3);   // a short last row is centred
     const x = CX - (inRow * SH_W + (inRow - 1) * SH_GAP) / 2 + (i % 3) * (SH_W + SH_GAP), y = SH_Y + ((i / 3) | 0) * (SH_H + SH_GAP);
