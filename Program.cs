@@ -72,6 +72,12 @@ sealed class MainForm : Form
             }
         };
 
+        // PegDrop.exe --show-updates: show the GAME UPDATE box again on this start, as a returning player sees it
+        // (scores, gems and everything else stay as they are)
+        if (Environment.GetCommandLineArgs().Any(x => x.Equals("--show-updates", StringComparison.OrdinalIgnoreCase)))
+            await core.AddScriptToExecuteOnDocumentCreatedAsync(
+                "try { localStorage.removeItem('pegdrop.news'); localStorage.setItem('pegdrop.tutSeen', '1'); } catch (e) {}");
+
         core.Navigate("https://pegdrop.local/index.html");
         web.Focus();
     }

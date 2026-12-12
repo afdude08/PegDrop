@@ -198,7 +198,7 @@ const UPGRADES = [
   { id: 'warpPocket', r: 3, name: 'Warp Pocket', desc: '5 chips a round warp up top, +1 multiplier each. Stack it: +5 warps, +1 more.', place: 'slot' },
   { id: 'multPocket', r: 3, name: 'Multiplier Pocket', desc: 'Each chip landing here adds +2 to the round multiplier for the rest of the round.', place: 'slot' },
   // other
-  { id: 'goldRush', r: 2, name: 'Gold Rush', desc: 'Two more gold pegs appear on every drop.' },
+  { id: 'goldRush', r: 2, name: 'Gold Rush', desc: 'Three more gold pegs appear on every drop.' },
   { id: 'bigMult', r: 5, name: 'Mega Multiplier', desc: 'One gold peg hit now makes a chip x16 straight away.' },
 ];
 // Death Match wheel prizes: all legendary, only won on the wheel, never in the card draft
@@ -211,7 +211,7 @@ const WHEEL = [
   // Gold Fever (+4 gold pegs) was taken out for Big Board (user, 2026-12-12: bigger prizes on the board)
   { id: 'bigBoard', r: 5, wheel: 'BIG BOARD|x10', name: 'Big Board', desc: 'Every pocket\'s own amount goes x10 for good. $1,000 becomes $10,000.' },
   { id: 'secondLife', r: 5, wheel: 'SECOND|CHANCE', name: 'Second Chance', desc: 'A free full stack the next time you come up short in the Death Match.' },
-  { id: 'gemRefill', r: 5, wheel: 'GEM|REFILL', name: 'Gem Refill', desc: 'Your gems go back up to 250, if you have less.' },
+  { id: 'gemRefill', r: 5, wheel: 'GEM|REFILL', name: 'Gem Refill', desc: 'Adds 250 gems to whatever you have left.' },
   // 3 Warp Pockets (user, 2026-12-12): took Golden Stack's wedge on the Perk Wheel's level 3, in the same purple
   { id: 'warpPockets3', r: 5, wheel: '3 WARP|POCKETS', name: '3 Warp Pockets', desc: 'Place three Warp Pockets. Each warps 5 chips a round, +1 multiplier each.', place: 'slot', count: 3 },
   { id: 'multSurge', r: 5, wheel: 'MULTIPLIER|SURGE', name: 'Multiplier Surge', desc: 'Every round\'s starting multiplier is x5 for the rest of the game.' },
@@ -263,16 +263,18 @@ let state = 'title';   // title | upgrade | wheel | place | play | over | news
 // The box scrolls (user, 2026-12-12): mouse wheel, the scroll bar on the right (drag it or click the track), arrow keys.
 // A line of just ['---', 'TITLE'] is a divider between this update and earlier ones.
 // What goes in it (user, 2026-12-12): new features and bug fixes only, never looks-only (cosmetic) changes.
-const NEWS_ID = '2026-12-12c';
+const NEWS_ID = '2026-12-12d';
 const NEWS = [
-  ['3 WARP POCKETS', 'A new prize on level 3 of the Perk Wheel, in place of Golden Stack: place three Warp Pockets at once.'],
+  ['GEM REFILL: +250 GEMS', 'Gem Refill in the Death Match now adds 250 gems to whatever you have left.'],
+  ['GOLD RUSH: 3 GOLD PEGS', 'Gold Rush now adds three gold pegs, like its picture shows, instead of two.'],
   ['---', 'EARLIER UPDATES'],
+  ['3 WARP POCKETS', 'A new prize on level 3 of the Perk Wheel, in place of Golden Stack: place three Warp Pockets at once.'],
   ['JACKPOT SLOTS', 'The Jackpot Drop is now a Vegas slot machine. Pull the lever for a head start on your next goal.'],
   ['THREE JACKPOTS', 'Three JACKPOTs meet your next goal before your first chip. You get one pull per run.'],
   ['CLICK ON THE BOARD', 'Clicking outside the board no longer drops a chip. Space still drops one from anywhere.'],
   ['GEMS OPEN THE SHOP', 'Click your gems at the top right to open the Gem Shop any time, even in the middle of a game.'],
   ['LEADERBOARD ANY TIME', 'Press L or click the Leaderboard button, even in the middle of a game. The game waits while it is open.'],
-  ['NEW DEATH MATCH PRIZES', 'Big Board x10 (every pocket pays x10), Second Chance (a free continue) and Gem Refill (back to 250 gems).'],
+  ['NEW DEATH MATCH PRIZES', 'Big Board x10 (every pocket pays x10), Second Chance (a free continue) and Gem Refill (250 more gems).'],
   ['DEATH MATCH RULES', 'You can now continue in the Death Match for 50 gems. Death Match rounds no longer pay gems.'],
   ['PRIZES TAKEN OUT', 'Gold Fever is gone. Golden Stack is only on the Perk Wheel now.'],
   ['POINT STEALER REMOVED', 'The red Point Stealer is off the Perk Wheel. Bought the Stealer Shield? You got your 30 gems back.'],
@@ -1051,13 +1053,13 @@ function applyUpgrade(u, target) {
     case 'extraChips3': chipsPerLevel += 3; break;
     case 'goldenChip': specials.push('golden'); break;
     case 'chargingChip': specials.push('charging'); break;
-    case 'goldRush': goldCount += 2; break;
+    case 'goldRush': goldCount += 3; break;   // 3, to match its picture (user, 2026-12-12)
     case 'bigMult': maxMult = 16; break;
     case 'chips5': chipsPerLevel += 5; break;
     case 'goldenStack': specials.push('golden', 'golden'); break;
     case 'bigBoard': for (const sl of slots) { sl.base *= 10; sl.v = slotValue(sl); sl.flash = 1; } break;   // the printed amounts, not the bonuses
     case 'secondLife': secondLives++; break;
-    case 'gemRefill': if (gems < 250) addGems(250 - gems); break;
+    case 'gemRefill': addGems(250); break;   // adds 250 on top, never takes any away (user, 2026-12-12)
     case 'multSurge': multBonus *= 5; break;
     case 'stealer': {   // a random paying pocket (not a warp or multiplier pocket) steals for one round
       const pool = slots.filter(sl => sl.v > 0 && !sl.warp && !sl.multP);
@@ -2304,7 +2306,7 @@ function drawIcon(u, x, y) {
   } else if (id === 'gemRefill') {
     ctx.beginPath(); ctx.moveTo(x, y - 40); ctx.lineTo(x + 34, y - 12); ctx.lineTo(x, y + 36); ctx.lineTo(x - 34, y - 12); ctx.closePath();
     ctx.fillStyle = '#3fd8ff'; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = '#ffffff'; ctx.stroke();
-    fitText('250', x, y + 2, 22, 60, '#06121f', 'center', '900');
+    fitText('+250', x, y + 2, 22, 60, '#06121f', 'center', '900');
   } else if (id === 'goldRush') {
     [[-34, 14], [0, -16], [34, 14]].forEach(([dx, dy]) => drawPeg({ x: x + dx, y: y + dy, r: 11, type: 'gold', base: 'x', flash: 0 }));
   } else if (id === 'bonanza' || id === 'megaBonanza') {
