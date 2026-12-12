@@ -209,7 +209,7 @@ const WHEEL = [
   { id: 'goldenStack', r: 5, wheel: 'GOLDEN|STACK', name: 'Golden Stack', desc: 'Two more golden chips at the bottom of your stack, every round.' },
   { id: 'midasTrio', r: 5, wheel: 'MIDAS|TRIO', name: 'Midas Trio', desc: 'Three Midas pegs: any chip that touches one turns golden.', place: 'peg', count: 3 },
   // Gold Fever (+4 gold pegs) was taken out for Big Board (user, 2026-12-12: bigger prizes on the board)
-  { id: 'bigBoard', r: 5, wheel: 'BIG BOARD|x10', name: 'Big Board', desc: 'Every pocket\'s own amount goes x10 for good. $1,000 becomes $10,000.' },
+  { id: 'bigBoard', r: 5, wheel: 'BIG BOARD|x10', name: 'Big Board', desc: 'Every pocket pays x10 for good, bonuses included. $1 million becomes $10 million.' },
   { id: 'secondLife', r: 5, wheel: 'SECOND|CHANCE', name: 'Second Chance', desc: 'A free full stack the next time you come up short in the Death Match.' },
   { id: 'gemRefill', r: 5, wheel: 'GEM|REFILL', name: 'Gem Refill', desc: 'Adds 250 gems to whatever you have left.' },
   // 3 Warp Pockets (user, 2026-12-12): took Golden Stack's wedge on the Perk Wheel's level 3, in the same purple
@@ -263,8 +263,9 @@ let state = 'title';   // title | upgrade | wheel | place | play | over | news
 // The box scrolls (user, 2026-12-12): mouse wheel, the scroll bar on the right (drag it or click the track), arrow keys.
 // A line of just ['---', 'TITLE'] is a divider between this update and earlier ones.
 // What goes in it (user, 2026-12-12): new features and bug fixes only, never looks-only (cosmetic) changes.
-const NEWS_ID = '2026-12-12d';
+const NEWS_ID = '2026-12-12e';
 const NEWS = [
+  ['BIG BOARD FIXED', 'Big Board in the Death Match now makes every pocket pay x10, bonuses and all.'],
   ['GEM REFILL: +250 GEMS', 'Gem Refill in the Death Match now adds 250 gems to whatever you have left.'],
   ['GOLD RUSH: 3 GOLD PEGS', 'Gold Rush now adds three gold pegs, like its picture shows, instead of two.'],
   ['---', 'EARLIER UPDATES'],
@@ -458,6 +459,7 @@ function slotValue(s) {
   for (let k = 0; k < s.boost; k++) v = v > 0 ? Math.round(v * 1.5) : 500;
   for (let k = 0; k < s.dbl; k++) v = v > 0 ? v * 2 : 1000;
   for (let k = 0; k < (s.jack || 0); k++) v = v > 0 ? v * 5 : 5000;
+  for (let k = 0; k < (s.big || 0); k++) v *= 10;   // Big Board: the whole pocket, bonuses and all (user, 2026-12-12)
   return v;
 }
 
@@ -1057,7 +1059,7 @@ function applyUpgrade(u, target) {
     case 'bigMult': maxMult = 16; break;
     case 'chips5': chipsPerLevel += 5; break;
     case 'goldenStack': specials.push('golden', 'golden'); break;
-    case 'bigBoard': for (const sl of slots) { sl.base *= 10; sl.v = slotValue(sl); sl.flash = 1; } break;   // the printed amounts, not the bonuses
+    case 'bigBoard': for (const sl of slots) { sl.big = (sl.big || 0) + 1; sl.v = slotValue(sl); sl.flash = 1; } break;   // x10 on everything a pocket pays, for good, including later bonuses
     case 'secondLife': secondLives++; break;
     case 'gemRefill': addGems(250); break;   // adds 250 on top, never takes any away (user, 2026-12-12)
     case 'multSurge': multBonus *= 5; break;
