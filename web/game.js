@@ -95,7 +95,10 @@ const playPegs = pegs.filter(p => !p.cap && !p.wall);
 // row's end peg would sit against the wall), so the walls zigzag. Each tooth is also a light: a chip
 // touching it lights it, and when the teeth on both sides of the same row are lit, the pegs in that row
 // pay double bounce points for the rest of the round (x2, x4... as it repeats). Reset every round.
-const TOOTH = 36;   // how far a tooth sticks into the board (a chip still fits between it and the next peg)
+// How far a tooth sticks into the board. Was 36: then a straight-down wall on the outermost pegs left only
+// 20 px between it and a tooth tip, and a 34 px chip sat stuck on the tooth (user, 2026-12-12). At 18 a chip
+// fits through (38 px), so it falls past instead.
+const TOOTH = 18;
 const teeth = [];
 for (const side of [-1, 1]) for (let r = 1; r < ROWS; r += 2) {
   const wx = side < 0 ? L : R, y = PEG_TOP + r * ROW_H;
@@ -198,20 +201,26 @@ const WHEEL = [
   { id: 'cloneStorm', r: 5, wheel: 'CLONE|STORM', name: 'Clone Storm', desc: 'Place or swap three pink clone walls.', place: 'hole', count: 3 },
   { id: 'goldenStack', r: 5, wheel: 'GOLDEN|STACK', name: 'Golden Stack', desc: 'Two more golden chips at the bottom of your stack, every round.' },
   { id: 'midasTrio', r: 5, wheel: 'MIDAS|TRIO', name: 'Midas Trio', desc: 'Three Midas pegs: any chip that touches one turns golden.', place: 'peg', count: 3 },
-  { id: 'goldFever', r: 5, wheel: 'GOLD|FEVER', name: 'Gold Fever', desc: 'Four more gold pegs appear on every drop.' },
+  // Gold Fever (+4 gold pegs) was taken out for Big Board (user, 2026-12-12: bigger prizes on the board)
+  { id: 'bigBoard', r: 5, wheel: 'BIG BOARD|x10', name: 'Big Board', desc: 'Every pocket\'s own amount goes x10 for good. $1,000 becomes $10,000.' },
+  { id: 'secondLife', r: 5, wheel: 'SECOND|LIFE', name: 'Second Life', desc: 'A free full stack the next time you come up short in the Death Match.' },
+  { id: 'gemRefill', r: 5, wheel: 'GEM|REFILL', name: 'Gem Refill', desc: 'Your gems go back up to 250, if you have less.' },
   { id: 'multSurge', r: 5, wheel: 'MULTIPLIER|SURGE', name: 'Multiplier Surge', desc: 'Every round\'s starting multiplier is x5 for the rest of the game.' },
 ];
 const upgradeById = Object.fromEntries(UPGRADES.concat(WHEEL).map(u => [u.id, u]));
-// The Death Match wheel's 8 wedges: +5 Chips was swapped for a second Clone Storm (user, 2026-12-11)
-const DM_WHEEL = ['megaBonanza', 'cloneStorm', 'jackpotPocket', 'cloneStorm', 'goldenStack', 'midasTrio', 'goldFever', 'multSurge'].map(id => upgradeById[id]);
+// The Death Match wheel: +5 Chips was swapped for a second Clone Storm (user, 2026-12-11); Gold Fever became Big Board,
+// Golden Stack became Second Life, and Gem Refill was added as a 9th wedge (user, 2026-12-12). Golden Stack stays on the Perk Wheel.
+const DM_WHEEL = ['megaBonanza', 'cloneStorm', 'jackpotPocket', 'gemRefill', 'secondLife', 'cloneStorm', 'midasTrio', 'bigBoard', 'multSurge'].map(id => upgradeById[id]);
 // Perk Wheel (user, 2026-12-10): after a cleared round you can spin this instead of picking a card.
 // Good prizes, but one wedge is the Point Stealer: a random pocket turns red for the next round and
 // takes its amount away from your score instead of paying it.
 const STEALER = { id: 'stealer', r: 0, name: 'Point Stealer', desc: 'A pocket turns red for a round. Each chip there takes 20% to 60% of the goal.' };
-const PERK_WHEEL = [['bonanza', 'BONANZA|'], ['doubleSlot', 'DOUBLE|POCKET'], ['stealer', 'POINT|STEALER'], ['extraChips3', '+3|CHIPS'],
+// The Point Stealer was taken off all three levels (user, 2026-12-12: "I can incorporate something later");
+// its code (slot.steal, stealAmt...) is left in, unused, for whatever comes next.
+const PERK_WHEEL = [['bonanza', 'BONANZA|'], ['doubleSlot', 'DOUBLE|POCKET'], ['extraChips3', '+3|CHIPS'],
   ['goldenChip', 'GOLDEN|CHIP'], ['warpPocket', 'WARP|POCKET'], ['clonePegs3', '3 CLONE|PEGS'], ['multPocket', 'MULTIPLIER|POCKET']]
   .map(([id, w]) => ({ ...(id === 'stealer' ? STEALER : upgradeById[id]), wheel: w }));
-const PERK_COLORS = ['#0f8f86', '#3d4fd6', '#d0102c', '#d9a400', '#7a2bd6', '#ff8a3d', '#2f9f4f', '#b0206a'];
+const PERK_COLORS = ['#0f8f86', '#3d4fd6', '#d9a400', '#7a2bd6', '#ff8a3d', '#2f9f4f', '#b0206a'];
 // Perk Wheel levels (user, 2026-12-10): pay gems on each spin (25 / 50 / 75) for a better wheel. Level 1 has the
 // Point Stealer; the Stealer is on all three levels and takes x1, x2, x3 (user, 2026-12-10: it replaced +3 Chips
 // on level 2 and +5 Chips on level 3); level 3 has the Jackpot Drop.
@@ -219,14 +228,14 @@ const JACKPOT_DROP = { id: 'jackpotDrop', r: 5, name: 'Jackpot Drop', desc: 'Dro
 const perkWedges = list => list.map(([id, w]) => ({ ...(id === 'stealer' ? STEALER : id === 'jackpotDrop' ? JACKPOT_DROP : upgradeById[id]), wheel: w }));
 const PERK_LEVELS = [PERK_WHEEL,
   perkWedges([['bonanza', 'BONANZA|'], ['clonePegs3', '3 CLONE|PEGS'], ['cloneStorm', 'CLONE|STORM'], ['doubleSlot', 'DOUBLE|POCKET'],
-    ['goldenStack', 'GOLDEN|STACK'], ['stealer', 'STEALER|40%'], ['warpPocket', 'WARP|POCKET'], ['multPocket', 'MULTIPLIER|POCKET']]),
+    ['goldenStack', 'GOLDEN|STACK'], ['warpPocket', 'WARP|POCKET'], ['multPocket', 'MULTIPLIER|POCKET']]),
   perkWedges([['megaBonanza', 'MEGA|BONANZA'], ['clonePegs3', '3 CLONE|PEGS'], ['jackpotDrop', 'JACKPOT|DROP'], ['cloneStorm', 'CLONE|STORM'],
-    ['goldenStack', 'GOLDEN|STACK'], ['stealer', 'STEALER|60%'], ['midasTrio', 'MIDAS|TRIO'], ['multSurge', 'MULTIPLIER|SURGE']])];
+    ['goldenStack', 'GOLDEN|STACK'], ['midasTrio', 'MIDAS|TRIO'], ['multSurge', 'MULTIPLIER|SURGE']])];
 const PERK_LEVEL_COLORS = [PERK_COLORS,
-  ['#0f8f86', '#c2187a', '#d9a400', '#3d4fd6', '#7a2bd6', '#d0102c', '#2f9f4f', '#b0206a'],
-  ['#ff8a3d', '#c2187a', '#e0a800', '#0f8f86', '#7a2bd6', '#d0102c', '#d97a00', '#b0206a']];
+  ['#0f8f86', '#c2187a', '#d9a400', '#3d4fd6', '#7a2bd6', '#2f9f4f', '#b0206a'],
+  ['#ff8a3d', '#c2187a', '#e0a800', '#0f8f86', '#7a2bd6', '#d97a00', '#b0206a']];
 const PERK_COST = [25, 50, 75];   // gems a spin, per level (user, 2026-12-10; was free / 10 / 25)
-const PERK_LEVEL_INFO = ['Stealer takes 20%', 'Bigger prizes · Stealer 40%', 'JACKPOT · Stealer 60%'];
+const PERK_LEVEL_INFO = ['Good prizes', 'Bigger prizes', 'Legendary · JACKPOT'];
 const STEAL_RED = '#ff2d4a';
 // What one chip in the red pocket takes: a share of this round's goal, 20% / 40% / 60% for a level 1 / 2 / 3 wheel
 // (user, 2026-12-10: the old "what the pocket pays" rule could take $30,000 a chip on a $1,000 goal).
@@ -235,7 +244,24 @@ const STEAL_SHARE = [0.2, 0.4, 0.6];
 const stealAmt = s => Math.round(goal * STEAL_SHARE[Math.min(3, s.steal) - 1] * (perk('shield') ? 0.5 : 1));
 
 // ---------- State ----------
-let state = 'title';   // title | upgrade | wheel | place | play | over
+let state = 'title';   // title | upgrade | wheel | place | play | over | news
+
+// Game update box (user, 2026-12-12): shown once, the first time a returning player opens this version.
+// Brand-new players (no How to Play seen yet) skip it. For the next update: new NEWS_ID and new NEWS lines.
+const NEWS_ID = '2026-12-12';
+const NEWS = [
+  ['LEADERBOARD ANY TIME', 'Press L or click the Leaderboard button, even in the middle of a game. The game waits while it is open.'],
+  ['NEW DEATH MATCH PRIZES', 'Big Board x10 (every pocket pays x10), Second Life (a free continue) and Gem Refill (back to 250 gems).'],
+  ['DEATH MATCH RULES', 'You can now continue in the Death Match for 50 gems. Death Match rounds no longer pay gems.'],
+  ['PRIZES TAKEN OUT', 'Gold Fever is gone. Golden Stack is only on the Perk Wheel now.'],
+  ['POINT STEALER REMOVED', 'The red Point Stealer is off the Perk Wheel. Bought the Stealer Shield? You got your 30 gems back.'],
+  ['NO MORE STUCK CHIPS', 'The side walls\' teeth are smaller, so chips no longer get stuck next to a wall on the edge.'],
+];
+if (localStorage.getItem('pegdrop.news') !== NEWS_ID) {
+  if (localStorage.getItem('pegdrop.tutSeen')) state = 'news';
+  else localStorage.setItem('pegdrop.news', NEWS_ID);
+}
+function closeNews() { localStorage.setItem('pegdrop.news', NEWS_ID); state = 'title'; }
 let level = 1, goal = 0, roundScore = 0, total = 0, chipsLeft = 0, chipsPerLevel = START_CHIPS;
 let stack = [], specials = [], roundMult = 1, lastScore = 0, lastGoal = 0;
 let goldCount = GOLD_START, rerolls = 0, hoverReroll = false, maxMult = 8, goalHit = false, bestDrop = 0, runBestDrop = 0;
@@ -249,7 +275,7 @@ let gems = +(localStorage.getItem('pegdrop.gems') || 0);
 if (localStorage.getItem('pegdrop.gemReset') !== '2026-12-11') {
   gems = 250; localStorage.setItem('pegdrop.gems', '250'); localStorage.setItem('pegdrop.gemReset', '2026-12-11');
 }
-let multBonus = 1, wheel = null;   // Multiplier Surge (x5 each, user 2026-12-11; was +5); the Death Match wheel
+let multBonus = 1, wheel = null, secondLives = 0;   // Multiplier Surge (x5 each, user 2026-12-11; was +5); the Death Match wheel
 let gemFlash = 0;   // the gem counter at the top lights up when gems change
 function addGems(n) { gems += n; localStorage.setItem('pegdrop.gems', String(gems)); gemFlash = 1; }
 const loadJSON = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) || d; } catch { return d; } };
@@ -262,9 +288,10 @@ const SHOP = [
   { id: 'golden', name: 'Golden Start', desc: 'A golden chip in your stack from round 1.', costs: [40] },
   { id: 'gold', name: 'Gold Start', desc: 'One more gold peg on the board on every drop.', costs: [25, 60] },
   { id: 'lucky', name: 'Lucky Cards', desc: 'Very rare and better cards turn up more often.', costs: [40, 100] },
-  { id: 'shield', name: 'Stealer Shield', desc: 'The Point Stealer only takes half as much.', costs: [30] },
 ];
 let owned = loadJSON('pegdrop.shop', {});
+// The Stealer Shield went with the Point Stealer (2026-12-12): its 30 gems are given back, once
+if (owned.shield) { delete owned.shield; localStorage.setItem('pegdrop.shop', JSON.stringify(owned)); addGems(30); }
 const perk = id => owned[id] || 0;
 let shopFlashI = -1, shopFlashT = -9;
 function buyPerk(i) {
@@ -349,7 +376,7 @@ const keys = {};
 // and goes 1x, 1.25x, 1.5x, 2x of that (user, 2026-12-10: was 4x a level, too easy with clones and Warps)
 // (level 2: $60,000 to $120,000 ... level 10: $100,776,960,000 to $201,553,920,000).
 // After level 10 comes the Death Match: endless rounds (goals keep going the same way, as levels 11, 12...),
-// a legendary prize wheel after every cleared round, and no continues.
+// a legendary prize wheel after every cleared round, no gems, and 50-gem continues (2026-12-12; there were none before).
 const LEVELS = 10, ROUNDS_PER = 4, LAST_ROUND = LEVELS * ROUNDS_PER;
 const lvlOf = r => Math.ceil(r / ROUNDS_PER), rndOf = r => (r - 1) % ROUNDS_PER + 1;
 const inDeathMatch = r => r > LAST_ROUND;
@@ -367,7 +394,9 @@ function goalFor(r) {
   if (lv === 1) return [1000, 5000, 10000, 20000][i];
   return 10000 * Math.pow(6, lv - 1) * [1, 1.25, 1.5, 2][i];
 }
-const continueCost = () => 5 * Math.pow(2, continues);
+// Death Match continues (user, 2026-12-12): 50 gems each, or free with a Second Life from the wheel
+const DM_CONTINUE = 50;
+const continueCost = () => inDeathMatch(level) ? (secondLives > 0 ? 0 : DM_CONTINUE) : 5 * Math.pow(2, continues);
 function makeSlots() { return BASE_VALUES.map(v => ({ base: v, v, boost: 0, bonus: 0, dbl: 0, warp: 0, warpUsed: 0, multP: 0, flash: 0, lit: false, litFlash: 0 })); }
 // Pocket lights: a chip landing in a pocket lights it; once all 9 are lit, every pocket pays double for the
 // rest of the round and the lights go out to be lit again (x2, x4, x8...). Back to x1 at the next round.
@@ -400,7 +429,7 @@ function newRun() {
   slots = makeSlots();
   level = 1; total = 0; chipsPerLevel = START_CHIPS + perk('chip'); goldCount = GOLD_START + perk('gold'); maxMult = 8;
   runId = Date.now(); runName = playerName; runEntry = null; usedFree = freePlay; overRank = -1;
-  taken = {}; specials = perk('golden') ? ['golden'] : []; lastPick = null; multBonus = 1; wheel = null; runBestDrop = 0; newBest = false; lastScore = 0; lastGoal = 0; continues = 0; gemsEarned = 0;
+  taken = {}; specials = perk('golden') ? ['golden'] : []; lastPick = null; multBonus = 1; wheel = null; runBestDrop = 0; newBest = false; lastScore = 0; lastGoal = 0; continues = 0; gemsEarned = 0; secondLives = 0;
   // Starting layout (user, 2026-12-09): the 4 starting walls form two funnels, a mirrored V of two walls
   // slanting inward with a one-peg gap at the bottom. Guide walls funnel up high, pink clone walls lower down.
   // Where each funnel sits is random. Plus one pink clone peg.
@@ -440,6 +469,11 @@ function openTut(then) { tutThen = then; tutPage = 0; state = 'tut'; localStorag
 function tutNext() { if (tutPage < TUT.length - 1) tutPage++; else tutDone(); }
 function tutDone() { if (tutThen === 'play') newRun(); else state = 'title'; }
 function openScreen(s) { screenFrom = state; state = s; }
+// The leaderboard opens from anywhere with L or its button (user, 2026-12-12) and goes back to exactly where you
+// were; the game waits underneath (chips, wheels and the jackpot board only move in their own state).
+let boardFrom = 'title';
+function openBoard() { if (state === 'board' || state === 'name') return; boardFrom = state; state = 'board'; }
+function closeBoard() { state = boardFrom; }
 function closeScreen() { state = screenFrom === 'over' ? 'over' : 'title'; }
 
 function startLevel() {
@@ -925,7 +959,9 @@ function applyUpgrade(u, target) {
     case 'bigMult': maxMult = 16; break;
     case 'chips5': chipsPerLevel += 5; break;
     case 'goldenStack': specials.push('golden', 'golden'); break;
-    case 'goldFever': goldCount += 4; break;
+    case 'bigBoard': for (const sl of slots) { sl.base *= 10; sl.v = slotValue(sl); sl.flash = 1; } break;   // the printed amounts, not the bonuses
+    case 'secondLife': secondLives++; break;
+    case 'gemRefill': if (gems < 250) addGems(250 - gems); break;
     case 'multSurge': multBonus *= 5; break;
     case 'stealer': {   // a random paying pocket (not a warp or multiplier pocket) steals for one round
       const pool = slots.filter(sl => sl.v > 0 && !sl.warp && !sl.multP);
@@ -1016,8 +1052,8 @@ cv.addEventListener('pointerdown', e => {
   refreshHover();   // a tap has no hover before it: work out what is under the finger now
   const bt = btnAt(p.x, p.y);
   if (bt) { pressBtn(bt); return; }
-  if (state === 'title' || state === 'shop' || state === 'cards' || state === 'name') return;   // only the buttons do something there
-  if (state === 'board') { closeScreen(); return; }
+  if (state === 'title' || state === 'shop' || state === 'cards' || state === 'name' || state === 'news') return;   // only the buttons do something there
+  if (state === 'board') { closeBoard(); return; }
   if (state === 'tut') { tutNext(); return; }
   // with a continue on offer, a stray click doesn't throw the run away: Space starts a new one
   // (on a phone there is no Space key: a tap away from the continue button starts a new run after 2 s)
@@ -1029,8 +1065,11 @@ function pressBtn(id) {
   sfx.card();
   if (id === 'play') startGame();
   else if (id === 'tut') openTut('title');
-  else if (id === 'shop' || id === 'board') openScreen(id);
+  else if (id === 'shop') openScreen(id);
+  else if (id === 'board') openBoard();
   else if (id === 'back') closeScreen();
+  else if (id === 'boardClose') closeBoard();
+  else if (id === 'newsClose') closeNews();   // the leaderboard's X and CLOSE go back to where you were, mid-game included
   else if (id === 'spin') { if (time - upgradeAt >= CARD_LOCK && gems >= PERK_COST[0]) openPerkWheel(); }
   else if (id.startsWith('plvl')) { if (wheel && wheel.perk && !wheel.spinning && wheel.result < 0) { const i = +id.slice(4); if (gems >= PERK_COST[i]) { wheel.lvl = i; wheel.list = PERK_LEVELS[i]; } } }
   else if (id === 'wheelBack') { state = 'upgrade'; wheel = null; }
@@ -1045,10 +1084,12 @@ function pressBtn(id) {
   else if (id.startsWith('buy')) buyPerk(+id.slice(3));
 }
 function primaryAction() {
-  if (state === 'title') startGame();
+  if (state === 'news') closeNews();
+  else if (state === 'title') startGame();
   else if (state === 'tut') tutNext();
   else if (state === 'name') confirmName();
-  else if (state === 'shop' || state === 'board' || state === 'cards') closeScreen();
+  else if (state === 'shop' || state === 'cards') closeScreen();
+  else if (state === 'board') closeBoard();
   else if (state === 'wheel') wheelAction();
   else if (state === 'jackpot') jackpotAction();
   else if (state === 'over') { if (overContinueHover()) continueRun(); else if (time - overAt > 1.0) newRun(); }
@@ -1073,10 +1114,11 @@ addEventListener('keydown', e => {
   else if (state === 'upgrade' && e.code === 'KeyR') { audioOn(); reroll(); }
   else if (state === 'over' && e.code === 'KeyC') { audioOn(); continueRun(); }
   else if ((state === 'title' || state === 'over') && e.code === 'KeyG') { audioOn(); openScreen('shop'); }
-  else if (state === 'over' && e.code === 'KeyL') { audioOn(); openScreen('board'); }
+  else if (e.code === 'KeyL') { audioOn(); state === 'board' ? closeBoard() : openBoard(); }
   else if (state === 'title' && e.code === 'KeyH') { audioOn(); openTut('title'); }
-  else if (state === 'shop' && /^Digit[1-6]$/.test(e.code)) { audioOn(); buyPerk(+e.code.slice(5) - 1); }
-  else if ((state === 'shop' || state === 'board' || state === 'cards') && (e.code === 'KeyB' || e.code === 'Backspace')) closeScreen();
+  else if (state === 'shop' && /^Digit[1-5]$/.test(e.code)) { audioOn(); buyPerk(+e.code.slice(5) - 1); }
+  else if ((state === 'shop' || state === 'cards') && (e.code === 'KeyB' || e.code === 'Backspace')) closeScreen();
+  else if (state === 'board' && (e.code === 'KeyB' || e.code === 'Backspace')) closeBoard();
   else if (state === 'title' && e.code === 'KeyC') { audioOn(); pressBtn('cards'); }
   else if (state === 'cards' && e.code === 'ArrowLeft') catPage = Math.max(0, catPage - 1);
   else if (state === 'cards' && e.code === 'ArrowRight') catPage = Math.min(catPages() - 1, catPage + 1);
@@ -1086,6 +1128,7 @@ addEventListener('keydown', e => {
   else if (state === 'wheel' && wheel && wheel.perk && !wheel.spinning && wheel.result < 0 && e.code === 'KeyB') pressBtn('wheelBack');
   else if (state === 'wheel' && wheel && wheel.perk && /^Digit[123]$/.test(e.code)) pressBtn('plvl' + (+e.code.slice(5) - 1));
   else if (e.code === 'F11') { e.preventDefault(); host('fullscreen'); }
+  else if (state === 'news' && (e.code === 'Escape' || e.code === 'KeyB')) closeNews();
   else if (e.code === 'Escape') host('exitfull');
   else if (e.code === 'KeyM') {
     muted = !muted; localStorage.setItem('pegdrop.muted', muted ? '1' : '0');
@@ -1099,6 +1142,7 @@ addEventListener('contextmenu', e => e.preventDefault());
 let acc = 0, prev = performance.now();
 const STEP = 1 / 240;
 function update(dt) {
+  if (state === 'board') return;   // the leaderboard pauses everything, the game clock included, so nothing moves on underneath
   time += dt;
   if (keys.ArrowLeft || keys.KeyA) aimX = clampAim(aimX - 650 * dt);
   if (keys.ArrowRight || keys.KeyD) aimX = clampAim(aimX + 650 * dt);
@@ -1156,7 +1200,7 @@ function endLevel() {
   lastScore = roundScore; lastGoal = goal;
   if (goalHit || roundScore >= goal) {   // a goal once reached stays reached, even if the Point Stealer takes some back
     for (const sl of slots) sl.steal = false;
-    gemsEarned = lvlOf(level); addGems(gemsEarned);   // gems: the level number for every cleared round, kept between runs
+    gemsEarned = inDeathMatch(level) ? 0 : lvlOf(level); if (gemsEarned) addGems(gemsEarned);   // gems: the level number for every cleared round, kept between runs; none in the Death Match (user, 2026-12-12)
     level++;
     if (level > bestLevel) { bestLevel = level; localStorage.setItem('pegdrop.bestLevel', String(level)); }
     if (total > best) { best = total; localStorage.setItem('pegdrop.best2', String(best)); }
@@ -1177,11 +1221,13 @@ function endLevel() {
 // Game Over: spend gems on a full stack of chips (with your special chips) and carry on with the same round
 const fullStack = () => Array(chipsPerLevel).fill('normal').concat(specials);
 const CONT_W = 780, CONT_H = 74, CONT_Y = 790;
-const canContinue = () => gems >= continueCost() && !inDeathMatch(level);   // no continues in the Death Match
+const canContinue = () => gems >= continueCost();
 function overContinueHover() { return state === 'over' && canContinue() && Math.abs(mx - CX) < CONT_W / 2 && Math.abs(my - CONT_Y) < CONT_H / 2; }
 function continueRun() {
   if (state !== 'over' || !canContinue()) return;
-  addGems(-continueCost());
+  const cost = continueCost();
+  if (inDeathMatch(level) && secondLives > 0) secondLives--;
+  else if (cost) addGems(-cost);
   continues++;
   stack = fullStack(); chipsLeft = stack.length;
   chips = []; state = 'play'; lastDrop = time;
@@ -1319,10 +1365,10 @@ function drawJackpot() {
 }
 
 // ---------- Death Match prize wheel ----------
-// 8 wedges, wedge i centred at angle rot + i*WSEG from the pointer at the top
+// 9 wedges, wedge i centred at angle rot + i*WSEG from the pointer at the top
 const WSEG = Math.PI * 2 / DM_WHEEL.length;
 // Wedge sizes: on the Perk Wheel the clone and Warp wedges are half as wide, so half as likely
-// (user, 2026-12-10: they came up too often). The Death Match wheel keeps 8 equal wedges.
+// (user, 2026-12-10: they came up too often). The Death Match wheel keeps equal wedges.
 const HALF_WEDGES = ['clonePegs3', 'cloneStorm', 'warpPocket'];
 function wheelGeo() {
   const ws = wheel.list.map(u => wheel.perk && HALF_WEDGES.includes(u.id) ? 0.5 : 1);
@@ -1972,10 +2018,10 @@ function drawRight() {
   fitText(money(total), x + w / 2, 692, 40, w - 30, '#ffffff', 'center', '900');
   fitText(`best ${money(best)}`, x + w / 2, 735, 20, w - 24, 'rgba(255,255,255,0.7)', 'center', '600');
 
-  box(x, 780, w, 245, 'UPGRADES', C.pink);
+  box(x, 780, w, 200, 'UPGRADES', C.pink);
   const list = Object.entries(taken);
   if (!list.length) text('none yet', x + w / 2, 880, 22, 'rgba(255,255,255,0.45)', 'center', '600');
-  const y0 = lastPick && list.length ? 866 : 834, max = lastPick && list.length ? 6 : 7;
+  const y0 = lastPick && list.length ? 866 : 834, max = lastPick && list.length ? 4 : 5;
   if (lastPick && list.length) {
     fitText(`Last pick: ${lastPick}`, x + w / 2, 832, 19, w - 30, C.gold, 'center', '800');
     ctx.fillStyle = 'rgba(255,197,61,0.3)'; ctx.fillRect(x + 22, 848, w - 44, 2);
@@ -1984,8 +2030,9 @@ function drawRight() {
     fitText(upgradeById[id].name, x + 22, y0 + i * 26, 18, w - 80, 'rgba(255,255,255,0.85)', 'left', '600');
     text('x' + n, x + w - 22, y0 + i * 26, 18, C.gold, 'right', '800');
   });
-  if (list.length > max) text(`and ${list.length - max} more`, x + w / 2, 1012, 16, 'rgba(255,255,255,0.5)', 'center', '600');
-  if (!LITE) text(`F11 full screen · M sound${muted ? ' (off)' : ''} · F free play`, x + w / 2, 1048, 16, 'rgba(255,255,255,0.45)', 'center', '600');
+  if (list.length > max) text(`and ${list.length - max} more`, x + w / 2, 966, 16, 'rgba(255,255,255,0.5)', 'center', '600');
+  button('board', 'LEADERBOARD  (L)', x, 994, w, 50, C.pink, state === 'play' || state === 'place', 22);   // only clickable on the board itself, not under another screen   // replaced the "F free play" hint (user, 2026-12-12)
+  if (!LITE) text(`F11 full screen · M sound${muted ? ' (off)' : ''}`, x + w / 2, 1062, 16, 'rgba(255,255,255,0.45)', 'center', '600');
 }
 
 // ---------- Upgrade cards ----------
@@ -2053,8 +2100,16 @@ function drawIcon(u, x, y) {
       const label = u.bonus ? '+' + shortMoney(pocketAmt(u)) : id === 'slotBoost' ? 'x1.5' : id === 'doubleSlot' ? 'x2' : id === 'jackpotPocket' ? 'x5' : '+2x';
       fitText(label, x, y + 4, 38, 92, u.bonus ? '#ffffff' : '#06121f', 'center', '900', 10);
     }
-  } else if (id === 'goldFever') {
-    [[-42, 16], [-14, -14], [14, 16], [42, -14]].forEach(([dx, dy]) => drawPeg({ x: x + dx, y: y + dy, r: 11, type: 'gold', base: 'x', flash: 0 }));
+  } else if (id === 'bigBoard') {
+    for (let k = 0; k < 5; k++) { rrect(x - 62 + k * 25, y + 4, 22, 34, 5); ctx.fillStyle = slotColor([100, 1000, 10000, 1000, 100][k]); ctx.fill(); }
+    text('x10', x, y - 22, 48, C.gold, 'center', '900', 16);
+  } else if (id === 'secondLife') {
+    drawChip(x - 16, y + 10, CHIP_COLORS[0], '', 1, 0, 28); drawChip(x + 16, y - 6, CHIP_COLORS[0], '', 1, 1, 28);
+    text('+1', x + 46, y - 30, 38, C.gold, 'center', '900', 12);
+  } else if (id === 'gemRefill') {
+    ctx.beginPath(); ctx.moveTo(x, y - 40); ctx.lineTo(x + 34, y - 12); ctx.lineTo(x, y + 36); ctx.lineTo(x - 34, y - 12); ctx.closePath();
+    ctx.fillStyle = '#3fd8ff'; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = '#ffffff'; ctx.stroke();
+    fitText('250', x, y + 2, 22, 60, '#06121f', 'center', '900');
   } else if (id === 'goldRush') {
     [[-34, 14], [0, -16], [34, 14]].forEach(([dx, dy]) => drawPeg({ x: x + dx, y: y + dy, r: 11, type: 'gold', base: 'x', flash: 0 }));
   } else if (id === 'bonanza' || id === 'megaBonanza') {
@@ -2106,17 +2161,17 @@ function drawCard(u, x, y, hov, i) {   // i < 0: no "press N" line (the card lis
 }
 
 // ---------- Death Match wheel ----------
-const WHEEL_COLORS = ['#ff8a3d', '#7a2bd6', C.pink, '#0f8f86', '#d9a400', '#b0206a', '#ff8a3d', '#3d4fd6'];
+const WHEEL_COLORS = ['#ff8a3d', '#7a2bd6', C.pink, '#1688c8', '#0f8f86', '#7a2bd6', '#b0206a', '#d9a400', '#3d4fd6'];
 function drawWheel() {
   ctx.fillStyle = 'rgba(3,10,18,0.86)'; ctx.fillRect(0, 0, W, H);
   const wx = CX, wy = 585, r = 300, first = wheel.first, pk = wheel.perk, cols = pk ? PERK_LEVEL_COLORS[wheel.lvl] : WHEEL_COLORS;
   if (pk) {
     text('PERK WHEEL', CX, 100, 96, C.gold, 'center', '900', 34);
-    const sub = ['Watch out for the Point Stealer (20% of the goal a chip)!', 'Bigger prizes, but the Point Stealer takes 40% of the goal a chip.', 'Legendary prizes and the JACKPOT DROP, but the Stealer takes 60% a chip.'][wheel.lvl] + (perk('shield') ? '  (Your shield halves it.)' : '');
+    const sub = ['Good prizes for 25 gems.', 'Bigger prizes, like Clone Storm and Golden Stack.', 'Legendary prizes and the JACKPOT DROP.'][wheel.lvl] + (perk('shield') ? '  (Your shield halves it.)' : '');
     fitText(`LEVEL ${wheel.lvl + 1}:  ${sub}${!wheel.spinning && wheel.result < 0 ? '  Pick a level on the right, then spin.' : ''}`, CX, 180, 30, W - 160, '#ffffff', 'center', '600');
   } else {
     text('DEATH MATCH', CX, 100, 96, C.pink, 'center', '900', 34);
-    fitText(first ? `All 10 levels cleared!  Spin for a legendary prize. Each round, beat your last round by half again. No continues.`
+    fitText(first ? `All 10 levels cleared!  Spin for a legendary prize. Each round, beat your last round by half again. No gems here, and a continue costs 50.`
                   : `${lvlName(level - 1)} cleared with ${money(lastScore)}  ·  next goal ${money(goalNow(level))} (beat your last round by half again)  ·  spin for a prize`,
       CX, 180, 30, W - 160, '#ffffff', 'center', '600');
   }
@@ -2178,7 +2233,7 @@ function drawWheel() {
     text(`LEVEL ${i + 1}${!LITE && open ? `  (press ${i + 1})` : ''}`, x + w / 2, y + 30, 28, sel ? C.gold : '#ffffff', 'center', '900');
     if (PERK_COST[i]) { drawGemIcon(x + w / 2 - 34, y + 66, 15); text(String(PERK_COST[i]), x + w / 2 - 12, y + 66, 30, can ? '#ffffff' : 'rgba(255,255,255,0.4)', 'left', '900'); }
     else text('FREE', x + w / 2, y + 66, 30, C.teal, 'center', '900');
-    text(PERK_LEVEL_INFO[i], x + w / 2, y + 98, 19, i === 0 ? '#ff8a9a' : 'rgba(255,255,255,0.7)', 'center', '700');
+    text(PERK_LEVEL_INFO[i], x + w / 2, y + 98, 19, 'rgba(255,255,255,0.7)', 'center', '700');
     ctx.globalAlpha = 1;
     if (open && can) btns.push({ id: 'plvl' + i, x, y, w, h });
   }
@@ -2195,12 +2250,13 @@ function drawScreens() {
     text('DROP', CX, 430 + bob, 180, C.gold, 'center', '900', 40);
     text('Drop chips, clone them on pink, double them on gold.', CX, 570, 38, '#ffffff', 'center', '600');
     text('Score on every bounce, beat each round\'s goal, then pick an upgrade and build your board.', CX, 620, 30, 'rgba(255,255,255,0.75)', 'center', '500');
-    const bw = 320, gp = 30, bx = CX - (4 * bw + 3 * gp) / 2;
+    const bw = 300, gp = 24, bx = CX - (5 * bw + 4 * gp) / 2;
     button('play', 'PLAY', bx, 700, bw, 80, C.gold, true, 40);
-    button('tut', 'HOW TO PLAY', bx + (bw + gp), 700, bw, 80, C.teal, true, 30);
-    button('cards', 'ALL CARDS', bx + 2 * (bw + gp), 700, bw, 80, C.violet, true, 30);
-    button('shop', 'GEM SHOP', bx + 3 * (bw + gp), 700, bw, 80, '#3fd8ff', true, 30);
-    if (!LITE) text('Space play  ·  H how to play  ·  C all cards  ·  G gem shop', CX, 820, 24, 'rgba(255,255,255,0.55)', 'center', '600');
+    button('tut', 'HOW TO PLAY', bx + (bw + gp), 700, bw, 80, C.teal, true, 28);
+    button('cards', 'ALL CARDS', bx + 2 * (bw + gp), 700, bw, 80, C.violet, true, 28);
+    button('shop', 'GEM SHOP', bx + 3 * (bw + gp), 700, bw, 80, '#3fd8ff', true, 28);
+    button('board', 'LEADERBOARD', bx + 4 * (bw + gp), 700, bw, 80, C.pink, true, 28);
+    if (!LITE) text('Space play  ·  H how to play  ·  C all cards  ·  G gem shop  ·  L leaderboard', CX, 820, 24, 'rgba(255,255,255,0.55)', 'center', '600');
     if (best > 0) text(`Best run: ${money(best)}  ·  ${'reached ' + lvlName(Math.max(1, bestLevel)).toLowerCase()}`, CX, 890, 28, 'rgba(255,255,255,0.7)', 'center', '600');
   } else if (state === 'over') {
     overlay();
@@ -2217,7 +2273,7 @@ function drawScreens() {
     rrect(CX - CONT_W / 2, CONT_Y - CONT_H / 2, CONT_W, CONT_H, CONT_H / 2);
     ctx.fillStyle = can ? (hov ? '#145a6b' : '#0c3442') : 'rgba(255,255,255,0.05)'; ctx.fill();
     ctx.lineWidth = 3; ctx.strokeStyle = can ? (hov ? C.gold : C.teal) : 'rgba(255,255,255,0.15)'; ctx.stroke();
-    fitText(can ? `CONTINUE: FULL STACK (${fullStack().length} CHIPS) FOR ◆ ${cost} GEMS  (press C)` : dm ? 'No continues in the Death Match' : `A full stack costs ◆ ${cost} gems  ·  you have ${gems}`,
+    fitText(can ? (cost ? `CONTINUE: FULL STACK (${fullStack().length} CHIPS) FOR ◆ ${cost} GEMS  (press C)` : `CONTINUE: FULL STACK (${fullStack().length} CHIPS), FREE WITH SECOND LIFE  (press C)`) : `A full stack costs ◆ ${cost} gems  ·  you have ${gems}`,
       CX, CONT_Y + 1, can ? 28 : 24, CONT_W - 50, can ? '#ffffff' : 'rgba(255,255,255,0.4)', 'center', '800');
     if (time - overAt > 1.0 && Math.sin(time * 4) > -0.3) text(can ? 'or press Space to start a new run' : 'Click or press Space to play again', CX, 885, can ? 30 : 42, C.gold, 'center', '800', 20);
     button('shop', 'GEM SHOP  (press G)', CX - 420, 950, 400, 64, '#3fd8ff', true, 26);
@@ -2226,6 +2282,7 @@ function drawScreens() {
   else if (state === 'wheel') drawWheel();
   else if (state === 'shop') drawShop();
   else if (state === 'board') drawLeaderboard();
+  else if (state === 'news') drawNews();
   else if (state === 'tut') drawTut();
   else if (state === 'name') drawNameScreen();
   else if (state === 'cards') drawCatalog();
@@ -2277,7 +2334,8 @@ function drawShop() {
   text('GEM SHOP', CX, 120, 86, '#3fd8ff', 'center', '900', 30);
   text(screenFrom === 'over' ? 'Perks are yours for good, and count straight away if you continue this game.' : 'Perks are yours for good. They start with your next game.', CX, 196, 30, 'rgba(255,255,255,0.75)', 'center', '600');
   SHOP.forEach((it, i) => {
-    const x = CX - (3 * SH_W + 2 * SH_GAP) / 2 + (i % 3) * (SH_W + SH_GAP), y = SH_Y + ((i / 3) | 0) * (SH_H + SH_GAP);
+    const inRow = Math.min(3, SHOP.length - ((i / 3) | 0) * 3);   // a short last row is centred
+    const x = CX - (inRow * SH_W + (inRow - 1) * SH_GAP) / 2 + (i % 3) * (SH_W + SH_GAP), y = SH_Y + ((i / 3) | 0) * (SH_H + SH_GAP);
     const lvl = perk(it.id), max = lvl >= it.costs.length, cost = max ? 0 : it.costs[lvl], can = !max && gems >= cost;
     const hov = can && !LITE && mx >= x && mx <= x + SH_W && my >= y && my <= y + SH_H, fl = i === shopFlashI ? Math.max(0, 1 - (time - shopFlashT) / 0.8) : 0;
     rrect(x, y + (hov ? -8 : 0), SH_W, SH_H, 24);
@@ -2308,8 +2366,8 @@ function drawShop() {
 // ---------- All the cards (user, 2026-12-10): every card as it looks, 10 to a page ----------
 const onPerk = id => PERK_LEVELS.some(l => l.some(p => p.id === id));
 const CATALOG = UPGRADES.slice().sort((a, b) => a.r - b.r).map(u => ({ u, tag: onPerk(u.id) ? 'ALSO ON THE PERK WHEEL' : '' }))
-  .concat(WHEEL.map(u => ({ u, tag: onPerk(u.id) ? 'DEATH MATCH + PERK WHEEL' : 'DEATH MATCH WHEEL ONLY' })),
-    [{ u: STEALER, tag: 'ON EVERY PERK WHEEL LEVEL' }, { u: JACKPOT_DROP, tag: 'PERK WHEEL LEVEL 3 ONLY' }]);
+  .concat(WHEEL.map(u => ({ u, tag: !DM_WHEEL.includes(u) ? 'PERK WHEEL ONLY' : onPerk(u.id) ? 'DEATH MATCH + PERK WHEEL' : 'DEATH MATCH WHEEL ONLY' })),
+    [{ u: JACKPOT_DROP, tag: 'PERK WHEEL LEVEL 3 ONLY' }]);
 const CAT_PER = 10, CAT_K = 0.7;
 let catPage = 0;
 const catPages = () => Math.ceil(CATALOG.length / CAT_PER);
@@ -2326,6 +2384,30 @@ function drawCatalog() {
   if (catPage > 0) button('catPrev', '←  PREVIOUS', CX - 640, 936, 300, 64, C.teal, true, 26);
   button('back', 'BACK  (press B)', CX - 200, 936, 400, 64, C.teal, true, 26);
   if (catPage < catPages() - 1) button('catNext', 'NEXT  →', CX + 340, 936, 300, 64, C.gold, true, 26);
+}
+
+// ---------- Game update box ----------
+function drawNews() {
+  ctx.fillStyle = 'rgba(3,10,18,0.9)'; ctx.fillRect(0, 0, W, H);
+  const bw = 1300, bh = 900, bx = CX - bw / 2, by = 80;
+  box(bx, by, bw, bh, null);
+  text('GAME UPDATE', CX, by + 90, 92, C.gold, 'center', '900', 30);
+  text("Here's what's new since you last played.", CX, by + 160, 30, 'rgba(255,255,255,0.75)', 'center', '600');
+  NEWS.forEach(([head, line], i) => {
+    const y = by + 230 + i * 92;
+    ctx.beginPath(); ctx.arc(bx + 80, y + 14, 10, 0, Math.PI * 2); ctx.fillStyle = C.teal; ctx.fill();
+    text(head, bx + 110, y, 30, C.teal, 'left', '900');
+    fitText(line, bx + 110, y + 40, 26, bw - 160, '#ffffff', 'left', '600');
+  });
+  button('newsClose', 'CLOSE', CX - 200, by + bh - 100, 400, 72, C.gold, true, 32);
+  if (!LITE) text('press Space or Enter to close', CX, by + bh + 40, 24, 'rgba(255,255,255,0.5)', 'center', '600');
+  // the X in the corner, like the leaderboard's
+  const xs = 72, xx = bx + bw - xs / 2, xy = by - xs / 2, xh = !LITE && mx >= xx && mx <= xx + xs && my >= xy && my <= xy + xs;
+  ctx.beginPath(); ctx.arc(xx + xs / 2, xy + xs / 2, xs / 2, 0, Math.PI * 2);
+  ctx.fillStyle = xh ? '#7a1430' : '#3a0c1c'; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = xh ? '#ffffff' : C.pink; ctx.stroke();
+  ctx.lineWidth = 6; ctx.lineCap = 'round'; ctx.strokeStyle = '#ffffff'; ctx.beginPath();
+  ctx.moveTo(xx + 24, xy + 24); ctx.lineTo(xx + xs - 24, xy + xs - 24); ctx.moveTo(xx + xs - 24, xy + 24); ctx.lineTo(xx + 24, xy + xs - 24); ctx.stroke(); ctx.lineCap = 'butt';
+  btns.push({ id: 'newsClose', x: xx, y: xy, w: xs, h: xs });
 }
 
 // ---------- Leaderboard ----------
@@ -2349,7 +2431,14 @@ function drawLeaderboard() {
     fitText(reachedName(e.reached), cL, y, 26, 250, 'rgba(255,255,255,0.75)', 'left', '600');
     text(e.date, cD, y, 24, 'rgba(255,255,255,0.6)', 'right', '600');
   });
-  button('back', 'BACK  (press B)', CX - 200, 900, 400, 70, C.teal, true, 28);
+  button('boardClose', 'CLOSE  (press B or L)', CX - 220, 900, 440, 70, C.teal, true, 28);
+  // an X in the top corner of the table (user, 2026-12-12)
+  const xx = CX + 660 - 36, xy = 240 - 36, xs = 72, xh = !LITE && mx >= xx && mx <= xx + xs && my >= xy && my <= xy + xs;
+  ctx.beginPath(); ctx.arc(xx + xs / 2, xy + xs / 2, xs / 2, 0, Math.PI * 2);
+  ctx.fillStyle = xh ? '#7a1430' : '#3a0c1c'; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = xh ? '#ffffff' : C.pink; ctx.stroke();
+  ctx.lineWidth = 6; ctx.lineCap = 'round'; ctx.strokeStyle = '#ffffff'; ctx.beginPath();
+  ctx.moveTo(xx + 24, xy + 24); ctx.lineTo(xx + xs - 24, xy + xs - 24); ctx.moveTo(xx + xs - 24, xy + 24); ctx.lineTo(xx + 24, xy + xs - 24); ctx.stroke(); ctx.lineCap = 'butt';
+  btns.push({ id: 'boardClose', x: xx, y: xy, w: xs, h: xs });
 }
 
 // ---------- How to play ----------
@@ -2388,7 +2477,7 @@ const TUT = [
       'Each round has a money goal. Drop your whole stack of chips to reach it.',
       'Reach the goal and you clear the round. Miss it and the game is over.',
       'There are 10 levels of 4 rounds. The goals keep growing, and so does the round multiplier: x1 in level 1, x2 in level 2, and so on.',
-      'After level 10 comes the Death Match: endless rounds and no second chances.'],
+      'After level 10 comes the Death Match: endless rounds that pay no gems, and a continue costs 50 gems.'],
     art(x, y) {
       box(x - 230, y - 120, 460, 230, 'LEVEL 1 · ROUND 1 GOAL', C.gold);
       text('$1,000', x, y - 40, 60, '#ffffff', 'center', '900', 14);
@@ -2416,8 +2505,8 @@ const TUT = [
   { title: 'UPGRADES AND THE PERK WHEEL', artY: 365, linesY: 525, lines: () => [
       'After each round you clear, pick 1 of 3 upgrade cards. Some you place on the board yourself.',
       'More stars means rarer and stronger. Don\'t like the three? Take a free NEW CARDS. ALL CARDS on the title screen shows them all.',
-      'Or spin the Perk Wheel for gems: level 1 costs 25. Every level has the Point Stealer: a red pocket that takes money away for a round.',
-      'Level 2 (50 gems): bigger prizes, a stronger Stealer. Level 3 (75 gems): legendary prizes and the Jackpot Drop (the middle pocket doubles your run total), the strongest Stealer.'],
+      'Or spin the Perk Wheel for gems instead: level 1 costs 25 gems and has good prizes.',
+      'Level 2 (50 gems) has bigger prizes. Level 3 (75 gems) has legendary prizes and the Jackpot Drop (the middle pocket doubles your run total).'],
     art(x, y) {
       [1, 3, 5].forEach((r, i) => {
         const cx = x - 360 + i * 175, rar = RARITY[r];
@@ -2428,27 +2517,9 @@ const TUT = [
       for (let i = 0; i < 8; i++) {
         const a = time * 0.6 + i * Math.PI / 4;
         ctx.beginPath(); ctx.moveTo(x + 330, y - 10); ctx.arc(x + 330, y - 10, 100, a, a + Math.PI / 4); ctx.closePath();
-        ctx.fillStyle = PERK_COLORS[i]; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = '#ffe2b0'; ctx.stroke();
+        ctx.fillStyle = PERK_COLORS[i % PERK_COLORS.length]; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = '#ffe2b0'; ctx.stroke();
       }
       ctx.beginPath(); ctx.arc(x + 330, y - 10, 26, 0, Math.PI * 2); ctx.fillStyle = '#071722'; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = C.gold; ctx.stroke();
-    } },
-  { title: 'THE POINT STEALER', artY: 380, linesY: 545, lines: () => [
-      'A red pocket takes money instead of paying it, for one round. Each chip that lands there takes a share of the round\'s goal.',
-      'A level 1 wheel Stealer takes 20% of the goal a chip, level 2 takes 40%, level 3 takes 60%. Bigger rounds, bigger bites.',
-      'Goal $10,000 and a level 2 Stealer: each chip in the red pocket takes $4,000. Bonanzas, golden chips and multipliers don\'t change it.',
-      'It never takes your round below $0, and a goal you already reached stays reached. The Stealer Shield in the Gem Shop halves it.'],
-    art(x, y) {
-      const pocket = (px, col, label, sub, txt) => {
-        rrect(px - 95, y - 45, 190, 90, 14); ctx.fillStyle = col; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(255,255,255,0.5)'; ctx.stroke();
-        fitText(label, px, y + 1, 36, 170, txt, 'center', '900');
-        text(sub, px, y + 75, 22, 'rgba(255,255,255,0.7)', 'center', '600');
-      };
-      pocket(x - 420, '#1c3550', '$10,000', 'the round goal', '#ffffff');
-      text('x', x - 255, y, 50, '#ffffff', 'center', '900');
-      pocket(x - 90, '#7a2bd6', '40%', 'level 2 wheel', '#ffffff');
-      text('→', x + 85, y, 50, '#ffffff', 'center', '900');
-      pocket(x + 300, STEAL_RED, '-$4,000', 'each chip in the red pocket', '#ffffff');
-      drawChip(x + 300, y - 85 + 10 * Math.sin(time * 4), CHIP_COLORS[0], '', 1, time * 2, 20);
     } },
   { title: 'GEMS', lines: () => [
       'Every round you clear earns gems: 1 in level 1, 2 in level 2, and so on. Gems are kept between games.',
@@ -2530,9 +2601,9 @@ function drawFrame(now) {
   drawChips();
   drawFx();
   ctx.setTransform(scale, 0, 0, scale, offX, offY);
+  btns = [];
   drawLeft();
   drawRight();
-  btns = [];
   drawScreens();
   drawGems();
   placeNameBox();
