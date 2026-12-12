@@ -530,8 +530,7 @@ function bounced(b, vn) {
 function bouncePay(b, x, y, k = 1, color = 'rgba(255,255,255,0.8)', size = 18) {
   const pts = Math.round(BOUNCE_PTS * k * chipFactor(b) * roundMult);
   if (pts <= 0) return;
-  addScore(pts);
-  popups.push({ x, y: y - 18, text: '+' + money(pts), color, size, t: 0 });
+  addScore(pts);   // no pop-up: with lots of chips they slowed the game down (user, 2026-12-12)
 }
 function bouncyPay(b, x, y) {
   if (b.age > BOUNCY_SECONDS || b.bouncyHits >= 40) return;
@@ -557,8 +556,7 @@ function onPegHit(p, b, vn) {
       p.type = 'normal';
       const pts = Math.round(RING_PTS * chipFactor(b) * roundMult * rm);
       addScore(pts);
-      burst(p.x, p.y, C.ring, 14, 260);
-      popups.push({ x: p.x, y: p.y - 22, text: '+' + money(pts), color: C.ring, size: 30, t: 0 });
+      burst(p.x, p.y, C.ring, 14, 260);   // (no money pop-up, same as bounces)
       sfx.ring();
       break;
     }
@@ -759,8 +757,7 @@ function land(b) {
     if (k > 1) popups.push({ x: cx, y: DIV_TOP - 78, text: `${money(pays(s))} x${k}`, color: '#e8f1ff', size: 26, t: 0 });   // how it was worked out
     burst(cx, FLOOR - 40, col, pts >= 10000 ? 70 : 24, pts >= 10000 ? 700 : 380);
     if (s.base >= 10000 || pts >= 20000) {
-      confetti(); sfx.big();   // (no screen shake: the user had it removed, 2026-12-10)
-      banner = { text: pts >= 40000 ? 'MEGA WIN!' : 'JACKPOT!', sub: '+' + money(pts), t: 0, color: C.gold };
+      sfx.big();   // (no screen shake, 2026-12-10; no MEGA WIN / JACKPOT banner, 2026-12-12: user had them removed)
     } else sfx.land(s.base);
   }
   lightPocket(s);
