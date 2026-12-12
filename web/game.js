@@ -255,13 +255,15 @@ let state = 'title';   // title | upgrade | wheel | place | play | over | news
 // Brand-new players (no How to Play seen yet) skip it. For the next update: new NEWS_ID and new NEWS lines.
 // The box scrolls (user, 2026-12-12): mouse wheel, the scroll bar on the right (drag it or click the track), arrow keys.
 // A line of just ['---', 'TITLE'] is a divider between this update and earlier ones.
-const NEWS_ID = '2026-12-12b';
+// What goes in it (user, 2026-12-12): new features and bug fixes only, never looks-only (cosmetic) changes.
+const NEWS_ID = '2026-12-12c';
 const NEWS = [
+  ['3 WARP POCKETS', 'A new prize on level 3 of the Perk Wheel, in place of Golden Stack: place three Warp Pockets at once.'],
+  ['---', 'EARLIER UPDATES'],
   ['JACKPOT SLOTS', 'The Jackpot Drop is now a Vegas slot machine. Pull the lever for a head start on your next goal.'],
   ['THREE JACKPOTS', 'Three JACKPOTs meet your next goal before your first chip. You get one pull per run.'],
   ['CLICK ON THE BOARD', 'Clicking outside the board no longer drops a chip. Space still drops one from anywhere.'],
   ['GEMS OPEN THE SHOP', 'Click your gems at the top right to open the Gem Shop any time, even in the middle of a game.'],
-  ['---', 'EARLIER UPDATES'],
   ['LEADERBOARD ANY TIME', 'Press L or click the Leaderboard button, even in the middle of a game. The game waits while it is open.'],
   ['NEW DEATH MATCH PRIZES', 'Big Board x10 (every pocket pays x10), Second Chance (a free continue) and Gem Refill (back to 250 gems).'],
   ['DEATH MATCH RULES', 'You can now continue in the Death Match for 50 gems. Death Match rounds no longer pay gems.'],
@@ -273,7 +275,12 @@ if (localStorage.getItem('pegdrop.news') !== NEWS_ID) {
   if (localStorage.getItem('pegdrop.tutSeen')) state = 'news';
   else localStorage.setItem('pegdrop.news', NEWS_ID);
 }
-function closeNews() { localStorage.setItem('pegdrop.news', NEWS_ID); state = 'title'; }
+// Page 2 of the box (user, 2026-12-12): the newest cards, as they look on the All Cards screen. NEXT on page 1
+// leads here, CLOSE here ends it. isNew: this update's card (it gets a NEW badge); the rest came in earlier updates.
+const NEWS_CARDS = [{ id: 'warpPockets3', isNew: true }, { id: 'jackpotDrop' }, { id: 'bigBoard' }, { id: 'secondLife' }, { id: 'gemRefill' }];
+let newsPage = 0;
+function newsAdvance() { if (newsPage === 0 && NEWS_CARDS.length) newsPage = 1; else closeNews(); }
+function closeNews() { localStorage.setItem('pegdrop.news', NEWS_ID); state = 'title'; newsPage = 0; }
 const NEWS_BOX = { bw: 1300, bh: 900, by: 80, top: 200, bottom: 790, row: 92, divRow: 70 };   // top/bottom: the scrolling part, from the box's top
 let newsScroll = 0, newsDrag = null;
 const newsHeight = () => NEWS.reduce((h, [a]) => h + (a === '---' ? NEWS_BOX.divRow : NEWS_BOX.row), 0) + 10;
@@ -1115,7 +1122,7 @@ function findTarget() {
 function toLogical(e) { return { x: (e.clientX * dpr - offX) / scale, y: (e.clientY * dpr - offY) / scale }; }
 // Pointer events: the mouse, and taps on a phone or tablet when the game runs as a website
 cv.addEventListener('wheel', e => {
-  if (state !== 'news') return;
+  if (state !== 'news' || newsPage) return;
   e.preventDefault(); newsScrollBy(e.deltaY * (e.deltaMode === 1 ? 30 : 1));
 }, { passive: false });
 cv.addEventListener('pointerup', () => { newsDrag = null; });
@@ -1140,7 +1147,7 @@ cv.addEventListener('pointerdown', e => {
   audioOn();
   const p = toLogical(e); mx = p.x; my = p.y;
   if (e.button !== 0) return;
-  if (state === 'news' && newsMax() > 0) {   // the scroll bar: drag the thumb, or click the track to jump
+  if (state === 'news' && !newsPage && newsMax() > 0) {   // the scroll bar: drag the thumb, or click the track to jump
     const sb = newsBar();
     if (p.x >= sb.x - 14 && p.x <= sb.x + sb.w + 14 && p.y >= sb.y && p.y <= sb.y + sb.h) {
       if (p.y < sb.ty || p.y > sb.ty + sb.th) newsScroll = Math.max(0, Math.min(newsMax(), (p.y - sb.y - sb.th / 2) / (sb.h - sb.th) * newsMax()));
@@ -1173,7 +1180,9 @@ function pressBtn(id) {
   else if (id === 'board') openBoard();
   else if (id === 'back') closeScreen();
   else if (id === 'boardClose') closeBoard();
-  else if (id === 'newsClose') closeNews();   // the leaderboard's X and CLOSE go back to where you were, mid-game included
+  else if (id === 'newsClose') closeNews();
+  else if (id === 'newsNext') newsPage = 1;
+  else if (id === 'newsBack') newsPage = 0;   // the leaderboard's X and CLOSE go back to where you were, mid-game included
   else if (id === 'spin') { if (time - upgradeAt >= CARD_LOCK && gems >= PERK_COST[0]) openPerkWheel(); }
   else if (id.startsWith('plvl')) { if (wheel && wheel.perk && !wheel.spinning && wheel.result < 0) { const i = +id.slice(4); if (gems >= PERK_COST[i]) { wheel.lvl = i; wheel.list = perkList(i); } } }
   else if (id === 'wheelBack') { state = 'upgrade'; wheel = null; }
@@ -1188,7 +1197,7 @@ function pressBtn(id) {
   else if (id.startsWith('buy')) buyPerk(+id.slice(3));
 }
 function primaryAction() {
-  if (state === 'news') closeNews();
+  if (state === 'news') newsAdvance();
   else if (state === 'title') startGame();
   else if (state === 'tut') tutNext();
   else if (state === 'name') confirmName();
@@ -1233,6 +1242,8 @@ addEventListener('keydown', e => {
   else if (state === 'wheel' && wheel && wheel.perk && /^Digit[123]$/.test(e.code)) pressBtn('plvl' + (+e.code.slice(5) - 1));
   else if (e.code === 'F11') { e.preventDefault(); host('fullscreen'); }
   else if (state === 'news' && (e.code === 'Escape' || e.code === 'KeyB')) closeNews();
+  else if (state === 'news' && newsPage && e.code === 'ArrowLeft') newsPage = 0;
+  else if (state === 'news' && !newsPage && e.code === 'ArrowRight') newsAdvance();
   else if (state === 'news' && (e.code === 'ArrowDown' || e.code === 'ArrowUp')) newsScrollBy(e.code === 'ArrowDown' ? 60 : -60);
   else if (state === 'news' && (e.code === 'PageDown' || e.code === 'PageUp')) newsScrollBy(e.code === 'PageDown' ? 400 : -400);
   else if (e.code === 'Escape') host('exitfull');
@@ -2572,6 +2583,7 @@ function drawNews() {
   const bw = 1300, bh = 900, bx = CX - bw / 2, by = 80;
   box(bx, by, bw, bh, null);
   text('GAME UPDATE', CX, by + 90, 92, C.gold, 'center', '900', 30);
+  if (newsPage === 1) { drawNewsCards(bx, by, bw, bh); return; }
   text("Here's what's new since you last played.", CX, by + 160, 30, 'rgba(255,255,255,0.75)', 'center', '600');
   const top = by + NEWS_BOX.top, bot = by + NEWS_BOX.bottom, more = newsMax() > 0;
   ctx.save(); ctx.beginPath(); ctx.rect(bx + 20, top, bw - 40, bot - top); ctx.clip();
@@ -2595,8 +2607,31 @@ function drawNews() {
     rrect(sb.x, sb.y, sb.w, sb.h, sb.w / 2); ctx.fillStyle = 'rgba(255,255,255,0.08)'; ctx.fill();
     rrect(sb.x, sb.ty, sb.w, sb.th, sb.w / 2); ctx.fillStyle = hot ? '#ffffff' : C.teal; ctx.fill();
   }
-  button('newsClose', 'CLOSE', CX - 200, by + bh - 100, 400, 72, C.gold, true, 32);
+  if (NEWS_CARDS.length) button('newsNext', 'NEXT: NEW CARDS  →', CX - 230, by + bh - 100, 460, 72, C.gold, true, 30);
+  else button('newsClose', 'CLOSE', CX - 200, by + bh - 100, 400, 72, C.gold, true, 32);
+  if (!LITE) text(NEWS_CARDS.length ? 'press Space or Enter for the new cards' : 'press Space or Enter to close', CX, by + bh + 40, 24, 'rgba(255,255,255,0.5)', 'center', '600');
+  newsX(bx, by, bw);
+}
+function drawNewsCards(bx, by, bw, bh) {
+  text('New cards to look out for.', CX, by + 160, 30, 'rgba(255,255,255,0.75)', 'center', '600');
+  const k = CAT_K, cw = CARD_W * k, ch = CARD_H * k, n = NEWS_CARDS.length, gap = 18, x0 = CX - (n * cw + (n - 1) * gap) / 2, y = by + 230;
+  NEWS_CARDS.forEach(({ id, isNew }, i) => {
+    const c = CATALOG.find(e => e.u.id === id); if (!c) return;
+    const x = x0 + i * (cw + gap);
+    ctx.save(); ctx.translate(x, y); ctx.scale(k, k); drawCard(c.u, 0, 0, false, -1); ctx.restore();
+    fitText(c.tag, x + cw / 2, y + ch + 20, 17, cw, c.tag.startsWith('DEATH') ? C.pink : '#8fe9ff', 'center', '800');
+    if (isNew) {   // a NEW badge on this update's card
+      rrect(x + cw - 70, y - 16, 84, 38, 19); ctx.fillStyle = C.gold; ctx.shadowColor = C.gold; ctx.shadowBlur = 14 + 8 * Math.sin(time * 4); ctx.fill(); ctx.shadowBlur = 0;
+      text('NEW', x + cw - 28, y + 3, 22, '#06121f', 'center', '900');
+    }
+  });
+  text('See every card any time with the ALL CARDS button on the title screen.', CX, by + 650, 24, 'rgba(255,255,255,0.6)', 'center', '600');
+  button('newsBack', '←  BACK', CX - 430, by + bh - 100, 220, 72, C.teal, true, 28);
+  button('newsClose', 'CLOSE', CX - 180, by + bh - 100, 360, 72, C.gold, true, 32);
   if (!LITE) text('press Space or Enter to close', CX, by + bh + 40, 24, 'rgba(255,255,255,0.5)', 'center', '600');
+  newsX(bx, by, bw);
+}
+function newsX(bx, by, bw) {
   // the X in the corner, like the leaderboard's
   const xs = 72, xx = bx + bw - xs / 2, xy = by - xs / 2, xh = !LITE && mx >= xx && mx <= xx + xs && my >= xy && my <= xy + xs;
   ctx.beginPath(); ctx.arc(xx + xs / 2, xy + xs / 2, xs / 2, 0, Math.PI * 2);
