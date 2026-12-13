@@ -33,7 +33,7 @@ const L = CX - SLOT_W * NSLOT / 2, R = CX + SLOT_W * NSLOT / 2;
 const ROWS = 12, PEG_TOP = 225, ROW_H = 52, PR = 8, BR = 17, SR = 4, STICK_HALF = 24;
 const DIV_TOP = 842, FLOOR = 930, FLOOR3D = 1040, FLARE = 1.1, DROP_Y = 172, BOARD_TOP = 96;
 const G = 1900, REST = 0.38, JIT = 40, MAXV = 1300;
-const START_CHIPS = 5, GOLD_START = 4, RING_COUNT = 3, RING_PTS = 100, BOUNCE_PTS = 10, BOUNCY_X = 5, MAX_LIVE = 24;
+const START_CHIPS = 5, GOLD_START = 4, RING_COUNT = 3, RING_PTS = 100, BOUNCE_PTS = 10, BOUNCY_X = 5, MAX_LIVE = 40;   // was 24 (user, 2026-12-13: clones stopped appearing with many chips falling)
 const DROP_GAP = 0.25;   // seconds between drops: chips can be dropped one after another
 const BOUNCY_SECONDS = 12;   // after this long in play, bouncy pieces stop flinging (and paying for) a chip
 const WARPS_PER_LEVEL = 5;
@@ -263,13 +263,16 @@ let state = 'title';   // title | upgrade | wheel | place | play | over | news
 // The box scrolls (user, 2026-12-12): mouse wheel, the scroll bar on the right (drag it or click the track), arrow keys.
 // A line of just ['---', 'TITLE'] is a divider between this update and earlier ones.
 // What goes in it (user, 2026-12-12): new features and bug fixes only, never looks-only (cosmetic) changes.
-const NEWS_ID = '2026-12-13a';
+const NEWS_ID = '2026-12-13c';
 const NEWS = [
+  ['RANDOM STARTING BONUS', 'Every run starts with one surprise, like clone walls or a Warp Pocket. A new card under Run Total shows it.'],
+  ['CLONE WALLS FIXED', 'Clone walls now clone a chip every time one lands on them, even with lots of chips falling.'],
+  ['SOUND KEY IS NOW S', 'Press S to turn the sound on or off.'],
+  ['---', 'EARLIER UPDATES'],
   ['BIGGER DEATH MATCH BONANZAS', 'In the Death Match, Bonanza and Mega Bonanza now grow with each round\'s goal.'],
   ['BIG BOARD FIXED', 'Big Board in the Death Match now makes every pocket pay x10, bonuses and all.'],
   ['GEM REFILL: +250 GEMS', 'Gem Refill in the Death Match now adds 250 gems to whatever you have left.'],
   ['GOLD RUSH: 3 GOLD PEGS', 'Gold Rush now adds three gold pegs, like its picture shows, instead of two.'],
-  ['---', 'EARLIER UPDATES'],
   ['3 WARP POCKETS', 'A new prize on level 3 of the Perk Wheel, in place of Golden Stack: place three Warp Pockets at once.'],
   ['JACKPOT SLOTS', 'The Jackpot Drop is now a Vegas slot machine. Pull the lever for a head start on your next goal.'],
   ['THREE JACKPOTS', 'Three JACKPOTs meet your next goal before your first chip. You get one pull per run.'],
@@ -472,9 +475,9 @@ function newRun() {
   level = 1; total = 0; chipsPerLevel = START_CHIPS + perk('chip'); goldCount = GOLD_START + perk('gold'); maxMult = 8;
   runId = Date.now(); runName = playerName; runEntry = null; usedFree = freePlay; overRank = -1;
   taken = {}; jpUsed = false; specials = perk('golden') ? ['golden'] : []; lastPick = null; multBonus = 1; wheel = null; runBestDrop = 0; newBest = false; lastScore = 0; lastGoal = 0; continues = 0; gemsEarned = 0; secondLives = 0;
-  // Starting layout (user, 2026-12-09): the 4 starting walls form two funnels, a mirrored V of two walls
-  // slanting inward with a one-peg gap at the bottom. Guide walls funnel up high, pink clone walls lower down.
-  // Where each funnel sits is random. Plus one pink clone peg.
+  // Starting layout (user, 2026-12-13; was always a guide funnel and a clone funnel): one pink clone peg plus ONE
+  // random starting bonus from STARTERS. A funnel is a mirrored V of two walls slanting inward with a one-peg gap
+  // at the bottom: guide walls up high, pink clone walls lower down. Where things go is random.
   const funnels = (r0, r1) => {
     const out = [];
     for (const lh of holes) {
@@ -485,16 +488,39 @@ function newRun() {
     return shuffle(out);
   };
   let pinkPegs = 1;
-  const guide = funnels(1, 4)[0];
-  if (guide) for (const h of guide) sticks.push(makeStick(h, 'guide'));
-  const clone = funnels(5, 8).find(f => f.every(h => !h.stick && linkOk(h) && !sticks.some(st => st.hole.a === h.a || st.hole.b === h.b || st.hole.a === h.b || st.hole.b === h.a)));
-  if (clone) for (const h of clone) sticks.push(makeStick(h, 'clone')); else pinkPegs += 2;
+  starter = STARTERS[(Math.random() * STARTERS.length) | 0];
+  const special = { midasPeg: ['midas', 1], bouncyPegs: ['bouncy', 2], magnet: ['magnet', 1], goldPeg: ['gold', 1] }[starter.id];
+  if (starter.id === 'guideFunnel') { const f = funnels(1, 4)[0]; if (f) for (const h of f) sticks.push(makeStick(h, 'guide')); }
+  else if (starter.id === 'cloneFunnel') {
+    const f = funnels(4, 8).find(f => f.every(h => !h.stick && linkOk(h)));
+    if (f) for (const h of f) sticks.push(makeStick(h, 'clone')); else pinkPegs += 2;
+  } else if (starter.id === 'clonePegs') pinkPegs += 2;
+  else if (starter.id === 'warpPocket' || starter.id === 'multPocket') {
+    const sl = slots[1 + ((Math.random() * (NSLOT - 2)) | 0)];   // not an end pocket
+    slotEffect(starter.id, sl); taken[starter.id] = 1;
+  }
   const onWall = p => sticks.some(st => st.hole.a === p || st.hole.b === p);
   const pp = shuffle(playPegs.filter(p => p.row >= 3 && p.row <= 9 && !onWall(p)));
   for (let i = 0; i < pinkPegs; i++) pp[i].base = pp[i].type = 'pink';
+  if (special) for (let i = 0; i < special[1]; i++) pp[pinkPegs + i].base = pp[pinkPegs + i].type = special[0];
   rearm();
   startLevel();   // round 1 starts straight away; upgrades come after each cleared round
+  banner.sub = `Starting bonus: ${starter.name}  ·  goal ${money(goal)}`;
 }
+// One of these is on the board at the start of every run, picked at random (user, 2026-12-13)
+// (title and desc show on the STARTING BONUS card; icon borrows an upgrade card's picture, funnels draw their own)
+const STARTERS = [
+  { id: 'guideFunnel', name: '2 guide walls', title: 'GUIDE WALLS', desc: 'Two walls funnel chips inward' },
+  { id: 'cloneFunnel', name: '2 clone walls', title: 'CLONE WALLS', desc: 'Two pink walls clone your chips' },
+  { id: 'warpPocket', name: 'a Warp Pocket', title: 'WARP POCKET', desc: '5 chips a round warp, +1 multiplier', icon: 'warpPocket' },
+  { id: 'multPocket', name: 'a Multiplier Pocket', title: 'MULTIPLIER POCKET', desc: 'Each chip there adds +2 multiplier', icon: 'multPocket' },
+  { id: 'clonePegs', name: '2 more clone pegs', title: '3 CLONE PEGS', desc: 'Three pink pegs clone your chips', icon: 'clonePegs3' },
+  { id: 'midasPeg', name: 'a Midas peg', title: 'MIDAS PEG', desc: 'Turns chips golden: x3 on everything', icon: 'midasPeg' },
+  { id: 'bouncyPegs', name: '2 bouncy pegs', title: 'BOUNCY PEGS', desc: 'Fling chips, 5x bounce points', icon: 'bouncyPegs' },
+  { id: 'magnet', name: 'a magnet peg', title: 'MAGNET PEG', desc: 'Pulls falling chips toward it', icon: 'magnet' },
+  { id: 'goldPeg', name: 'a golden peg', title: 'GOLDEN PEG', desc: 'Doubles a chip on every drop', icon: 'goldPeg' },
+];
+let starter = STARTERS[0];
 
 // rearm() first, so permanent special pegs used up in the last round show what they really are
 // The cards can't be clicked for a moment after they appear, so a click meant for dropping chips
@@ -578,7 +604,7 @@ function canDrop() { return dropReady() && time - lastDrop >= DROP_GAP && liveCh
 function makeChip(x, y, kind) {
   const color = kind === 'golden' ? C.gold : kind === 'charging' ? C.violet : CHIP_COLORS[chipNo % CHIP_COLORS.length];
   return { x, y, vx: 0, vy: 0, kind, golden: kind === 'golden', charging: kind === 'charging', charge: 1, mult: 1, age: 0, bouncyHits: 0,
-    landed: false, lane: -1, fade: 1, still: 0, chkY: y, ghost: 0, spin: 0, trail: [], color, clonedBy: new Set() };
+    landed: false, lane: -1, fade: 1, still: 0, chkY: y, ghost: 0, spin: 0, trail: [], color, clonedBy: new Set(), wallSeen: new Map() };
 }
 // Everything a chip scores is multiplied by this (gold pegs, golden x3, charge), then by the level's score multiplier
 function chipFactor(b) { return b.mult * (b.golden ? 3 : 1) * b.charge; }
@@ -677,12 +703,23 @@ function onPegHit(p, b, vn) {
 }
 function tick(row, vn) { if (time - lastTick > 0.03) { lastTick = time; sfx.peg(row, vn); } }
 
-// Each pink peg or wall clones a given chip once (its clones can't use it again either)
+// Each pink peg clones a given chip once (its clones can't use it again either).
+// A pink wall clones every time a chip lands on it (user, 2026-12-13: some landings made no clone): a chip that
+// comes back to the wall after leaving it is cloned again, and so are the wall's own clones if they come back.
+// (Still waits while the chip rolls along it, so one landing is one clone.)
+const WALL_AGAIN = 0.3;   // seconds off the wall before it clones that chip again
 function cloneFrom(b, src) {
-  if (b.clonedBy.has(src) || liveChips().length >= MAX_LIVE) return false;
-  b.clonedBy.add(src); src.flash = 1;
+  const wall = src.x1 !== undefined;
+  if (wall) {
+    const last = b.wallSeen.get(src); b.wallSeen.set(src, time);
+    if (last !== undefined && time - last < WALL_AGAIN) return false;
+  } else if (b.clonedBy.has(src)) return false;
+  if (liveChips().length >= MAX_LIVE) return false;
+  if (!wall) b.clonedBy.add(src);
+  src.flash = 1;
   const c = makeChip(b.x, b.y, b.kind);
-  Object.assign(c, { color: b.color, golden: b.golden, charging: b.charging, charge: b.charge, mult: b.mult, age: b.age, clonedBy: new Set(b.clonedBy) });
+  Object.assign(c, { color: b.color, golden: b.golden, charging: b.charging, charge: b.charge, mult: b.mult, age: b.age, clonedBy: new Set(b.clonedBy), wallSeen: new Map(b.wallSeen) });
+  if (wall) c.wallSeen.set(src, time);   // the clone starts off the wall, so it isn't cloned again straight away
   if (src.x1 !== undefined) {
     // A pink wall: the clone appears on the far side of the wall, moving away from it
     const dx = src.x2 - src.x1, dy = src.y2 - src.y1, len = Math.hypot(dx, dy);
@@ -1263,7 +1300,7 @@ addEventListener('keydown', e => {
   else if (state === 'news' && (e.code === 'ArrowDown' || e.code === 'ArrowUp')) newsScrollBy(e.code === 'ArrowDown' ? 60 : -60);
   else if (state === 'news' && (e.code === 'PageDown' || e.code === 'PageUp')) newsScrollBy(e.code === 'PageDown' ? 400 : -400);
   else if (e.code === 'Escape') host('exitfull');
-  else if (e.code === 'KeyM') {
+  else if (e.code === 'KeyS') {   // S for sound (user, 2026-12-13; was M)
     muted = !muted; localStorage.setItem('pegdrop.muted', muted ? '1' : '0');
     if (master) master.gain.value = muted ? 0 : 0.5;
   } else if (e.code === 'KeyF') { freePlay = !freePlay; if (freePlay) usedFree = true; }
@@ -2138,7 +2175,7 @@ function drawFx() {
 }
 
 // ---------- HUD ----------
-const TX = 180, TUBE_T = 110, TUBE_B = 560, TUBE_SHOW = 9;
+const TX = 180, TUBE_T = 110, TUBE_B = 512, TUBE_SHOW = 8;   // a bit shorter so the Upgrades box fits on the left (user, 2026-12-13)
 function drawLeft() {
   ctx.strokeStyle = 'rgba(180,240,255,0.25)'; ctx.lineWidth = 26; ctx.lineCap = 'round';
   ctx.beginPath(); ctx.moveTo(TX, TUBE_T + 10); ctx.quadraticCurveTo(TX, 40, CAB.l - 30, 40); ctx.stroke();
@@ -2154,14 +2191,33 @@ function drawLeft() {
     drawChip(TX, y, kindColor(kind, chipNo + j), kindLabel(kind), 1, j * 0.7, 20, kind === 'golden');
   });
   ctx.fillStyle = 'rgba(255,255,255,0.18)'; ctx.fillRect(TX - 24, TUBE_T + 30, 8, TUBE_B - TUBE_T - 60);
-  box(90, 580, 180, 110, null);
-  text(freePlay ? '∞' : String(n), 180, 622, 54, '#ffffff', 'center', '900', 14);
-  text(n > TUBE_SHOW ? `CHIPS (${n - TUBE_SHOW} more)` : 'CHIPS', 180, 668, n > TUBE_SHOW ? 17 : 22, C.teal, 'center', '800');
-  drawKey();
+  box(90, 524, 180, 92, null);
+  text(freePlay ? '∞' : String(n), 180, 560, 48, '#ffffff', 'center', '900', 14);
+  text(n > TUBE_SHOW ? `CHIPS (${n - TUBE_SHOW} more)` : 'CHIPS', 180, 600, n > TUBE_SHOW ? 17 : 22, C.teal, 'center', '800');
+  const rows = keyRows();
+  drawUpgradeList(1052 - (60 + rows.length * 30) - 14);
+  drawKey(rows);
+}
+// The upgrades taken this run (moved from the right panel to the left, user 2026-12-13)
+function drawUpgradeList(bottom) {   // a small box (user, 2026-12-13): last pick + up to 4, shrinks if On the Board is tall
+  const x = 30, w = 270, top = 630, h = Math.max(110, Math.min(190, bottom - top));
+  box(x, top, w, h, 'UPGRADES', C.pink);
+  const list = Object.entries(taken);
+  if (!list.length) text('none yet', x + w / 2, top + 92, 22, 'rgba(255,255,255,0.45)', 'center', '600');
+  const lp = lastPick && list.length, y0 = top + (lp ? 84 : 54), max = Math.max(2, Math.floor((top + h - 14 - y0) / 25) + 1);
+  if (lp) {
+    fitText(`Last pick: ${lastPick}`, x + w / 2, top + 52, 19, w - 30, C.gold, 'center', '800');
+    ctx.fillStyle = 'rgba(255,197,61,0.3)'; ctx.fillRect(x + 22, top + 66, w - 44, 2);
+  }
+  list.slice(0, list.length > max ? max - 1 : max).forEach(([id, n], i) => {
+    fitText(upgradeById[id].name, x + 22, y0 + i * 25, 18, w - 80, 'rgba(255,255,255,0.85)', 'left', '600');
+    text('x' + n, x + w - 22, y0 + i * 25, 18, C.gold, 'right', '800');
+  });
+  if (list.length > max) text(`and ${list.length - max + 1} more`, x + w / 2, y0 + (max - 1) * 25, 16, 'rgba(255,255,255,0.5)', 'center', '600');
 }
 
 // Key to the pieces: only what is on the board now
-function drawKey() {
+function keyRows() {
   const rows = [];
   const has = t => playPegs.some(p => p.type === t);
   const hasW = k => sticks.some(s => s.kind === k);
@@ -2174,6 +2230,9 @@ function drawKey() {
   if (has('magnet')) rows.push(['magnet', 'pulls chips']);
   if (has('midas')) rows.push(['midas', 'turns chips gold']);
   if (hasW('guide')) rows.push(['w:guide', 'guides chips']);
+  return rows;
+}
+function drawKey(rows) {
   const h = 60 + rows.length * 30;
   box(30, 1052 - h, 270, h, 'ON THE BOARD', C.gold);
   rows.forEach(([k, label], i) => {
@@ -2212,21 +2271,25 @@ function drawRight() {
   fitText(money(total), x + w / 2, 692, 40, w - 30, '#ffffff', 'center', '900');
   fitText(`best ${money(best)}`, x + w / 2, 735, 20, w - 24, 'rgba(255,255,255,0.7)', 'center', '600');
 
-  box(x, 780, w, 200, 'UPGRADES', C.pink);
-  const list = Object.entries(taken);
-  if (!list.length) text('none yet', x + w / 2, 880, 22, 'rgba(255,255,255,0.45)', 'center', '600');
-  const y0 = lastPick && list.length ? 866 : 834, max = lastPick && list.length ? 4 : 5;
-  if (lastPick && list.length) {
-    fitText(`Last pick: ${lastPick}`, x + w / 2, 832, 19, w - 30, C.gold, 'center', '800');
-    ctx.fillStyle = 'rgba(255,197,61,0.3)'; ctx.fillRect(x + 22, 848, w - 44, 2);
+  // STARTING BONUS (user, 2026-12-13): what this run started with, in the space the Upgrades box left
+  box(x, 780, w, 196, 'STARTING BONUS', C.violet);
+  if (state === 'title') {
+    text('?', x + w / 2, 862, 64, C.violet, 'center', '900', 14);
+    text('A random one every run', x + w / 2, 940, 18, 'rgba(255,255,255,0.7)', 'center', '600');
+  } else {
+    const cx = x + w / 2, cy = 852;
+    ctx.save(); ctx.translate(cx, cy); ctx.scale(0.55, 0.55); ctx.translate(-cx, -cy);
+    if (starter.icon) drawIcon(upgradeById[starter.icon], cx, cy);
+    else {   // a funnel: two walls slanting inward
+      drawStick(demoStick(cx - 34, cy, 0.7, starter.id === 'cloneFunnel' ? 'clone' : 'guide', 30));
+      drawStick(demoStick(cx + 34, cy, -0.7, starter.id === 'cloneFunnel' ? 'clone' : 'guide', 30));
+    }
+    ctx.restore();
+    fitText(starter.title, cx, 914, 22, w - 30, '#ffffff', 'center', '900');
+    fitText(starter.desc, cx, 946, 16, w - 26, 'rgba(255,255,255,0.7)', 'center', '600');
   }
-  list.slice(0, max).forEach(([id, n], i) => {
-    fitText(upgradeById[id].name, x + 22, y0 + i * 26, 18, w - 80, 'rgba(255,255,255,0.85)', 'left', '600');
-    text('x' + n, x + w - 22, y0 + i * 26, 18, C.gold, 'right', '800');
-  });
-  if (list.length > max) text(`and ${list.length - max} more`, x + w / 2, 966, 16, 'rgba(255,255,255,0.5)', 'center', '600');
   button('board', 'LEADERBOARD  (L)', x, 994, w, 50, C.pink, state === 'play' || state === 'place', 22);   // only clickable on the board itself, not under another screen   // replaced the "F free play" hint (user, 2026-12-12)
-  if (!LITE) text(`F11 full screen · M sound${muted ? ' (off)' : ''}`, x + w / 2, 1062, 16, 'rgba(255,255,255,0.45)', 'center', '600');
+  if (!LITE) text(`F11 full screen · S sound${muted ? ' (off)' : ''}`, x + w / 2, 1062, 16, 'rgba(255,255,255,0.45)', 'center', '600');
 }
 
 // ---------- Upgrade cards ----------
