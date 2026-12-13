@@ -263,8 +263,9 @@ let state = 'title';   // title | upgrade | wheel | place | play | over | news
 // The box scrolls (user, 2026-12-12): mouse wheel, the scroll bar on the right (drag it or click the track), arrow keys.
 // A line of just ['---', 'TITLE'] is a divider between this update and earlier ones.
 // What goes in it (user, 2026-12-12): new features and bug fixes only, never looks-only (cosmetic) changes.
-const NEWS_ID = '2026-12-12e';
+const NEWS_ID = '2026-12-13a';
 const NEWS = [
+  ['BIGGER DEATH MATCH BONANZAS', 'In the Death Match, Bonanza and Mega Bonanza now grow with each round\'s goal.'],
   ['BIG BOARD FIXED', 'Big Board in the Death Match now makes every pocket pay x10, bonuses and all.'],
   ['GEM REFILL: +250 GEMS', 'Gem Refill in the Death Match now adds 250 gems to whatever you have left.'],
   ['GOLD RUSH: 3 GOLD PEGS', 'Gold Rush now adds three gold pegs, like its picture shows, instead of two.'],
@@ -704,7 +705,6 @@ function cloneFrom(b, src) {
   }
   chips.push(c);
   burst(b.x, b.y, C.pink, 22, 340);
-  popups.push({ x: b.x, y: b.y - 30, text: 'CLONE!', color: C.pink, size: 34, t: 0 });
   sfx.clone();
   return true;
 }
@@ -835,22 +835,18 @@ function land(b) {
   if (s.steal) {   // Point Stealer: takes a share of the round's goal (see stealAmt); never below $0
     const take = Math.min(roundScore, stealAmt(s));
     roundScore -= take; total = Math.max(0, total - take);
-    popups.push({ x: cx, y: DIV_TOP - 30, text: 'STOLEN! -' + money(take), color: STEAL_RED, size: 42, t: 0 });
     burst(cx, FLOOR - 40, STEAL_RED, 30, 420);
     sfx.bust(); lightPocket(s);
     return;
   }
   const pts = Math.round(pays(s) * factor * roundMult);
   if (pts === 0) {
-    popups.push({ x: cx, y: DIV_TOP - 30, text: 'BUST!', color: '#c9d3dd', size: 42, t: 0 });
     sfx.bust();
   } else {
     addScore(pts);
     bestDrop = Math.max(bestDrop, pts); runBestDrop = Math.max(runBestDrop, pts);
-    const k = Math.round(factor * roundMult * 10) / 10;
     const col = slotColor(s.base);
-    popups.push({ x: cx, y: DIV_TOP - 30, text: '+' + money(pts), color: col, size: pts >= 10000 ? 54 : 42, t: 0 });
-    if (k > 1) popups.push({ x: cx, y: DIV_TOP - 78, text: `${money(pays(s))} x${k}`, color: '#e8f1ff', size: 26, t: 0 });   // how it was worked out
+    // (no +$ / STOLEN / BUST / CLONE pop-ups, 2026-12-13: unreadable with many chips falling, user had them removed)
     burst(cx, FLOOR - 40, col, pts >= 10000 ? 70 : 24, pts >= 10000 ? 700 : 380);
     if (s.base >= 10000 || pts >= 20000) {
       sfx.big();   // (no screen shake, 2026-12-10; no MEGA WIN / JACKPOT banner, 2026-12-12: user had them removed)
@@ -1008,7 +1004,16 @@ let bonanzaWon = 0, bonanzaName = '';
 // Level 1: $10K-$50K, $50K-$100K, $100K-$200K, $200K-$400K; each later level is 4x the one before
 // (the Death Match keeps going as levels 11, 12...). Drawn in 9 even steps. Mega Bonanza pays double.
 const BONANZA_L1 = [[10000, 50000], [50000, 100000], [100000, 200000], [200000, 400000]];
-function bonanzaRange(r) { const k = Math.pow(4, lvlOf(r) - 1), [lo, hi] = BONANZA_L1[rndOf(r) - 1]; return [lo * k, hi * k]; }
+// In the Death Match (user, 2026-12-13: scores reach sextillions, so the fixed amounts were far too small) a Bonanza
+// adds 1% to 4% of the round's goal to every pocket instead, so it grows with the run (Mega Bonanza: 2% to 8%).
+// Never less than the old table amount.
+const DM_BONANZA = [0.01, 0.04];
+function bonanzaRange(r) {
+  const k = Math.pow(4, lvlOf(r) - 1), [lo, hi] = BONANZA_L1[rndOf(r) - 1];
+  if (!inDeathMatch(r) || state === 'cards') return [lo * k, hi * k];
+  const g = goalNow(r);
+  return [Math.max(lo * k, g * DM_BONANZA[0]), Math.max(hi * k, g * DM_BONANZA[1])];
+}
 // Pocket +$3,000 / +$6,000 / +$10,000 double every round (user, 2026-12-11): round 1 pays the printed amount,
 // round 2 twice that, round 3 four times... going by the round you're about to play. All Cards shows round 1.
 const pocketAmt = u => u.bonus * (state === 'cards' ? 1 : Math.pow(2, level - 1));
