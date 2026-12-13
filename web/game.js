@@ -263,11 +263,12 @@ let state = 'title';   // title | upgrade | wheel | place | play | over | news
 // The box scrolls (user, 2026-12-12): mouse wheel, the scroll bar on the right (drag it or click the track), arrow keys.
 // A line of just ['---', 'TITLE'] is a divider between this update and earlier ones.
 // What goes in it (user, 2026-12-12): new features and bug fixes only, never looks-only (cosmetic) changes.
-const NEWS_ID = '2026-12-13f';
+const NEWS_ID = '2026-12-13g';
 const NEWS = [
+  ['GEM SHOP RESETS', 'When a game ends and you can\'t pay for a continue, your Gem Shop perks reset. Your gems are kept.'],
+  ['---', 'EARLIER UPDATES'],
   ['FIRST GOAL: $25,000', 'Level 1 round 1 now has a $25,000 goal, up from $10,000.'],
   ['MIDAS PEG: x10', 'A Midas peg now pays $1,000 a hit, and any chip that touches it goes x10 on everything.'],
-  ['---', 'EARLIER UPDATES'],
   ['BIGGER MONEY', 'Every amount is now x10: pockets, goals, bounces, rings and pocket cards. Same game, bigger wins!'],
   ['RANDOM STARTING BONUS', 'Every run starts with one surprise, like clone walls or a Warp Pocket. A new card under Run Total shows it.'],
   ['CLONE WALLS FIXED', 'Clone walls now clone a chip every time one lands on them, even with lots of chips falling.'],
@@ -327,8 +328,9 @@ let gemFlash = 0;   // the gem counter at the top lights up when gems change
 function addGems(n) { gems += n; localStorage.setItem('pegdrop.gems', String(gems)); gemFlash = 1; }
 const loadJSON = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) || d; } catch { return d; } };
 
-// Gem shop (user, 2026-12-10): perks bought with gems, kept for good. Bought at a game over, they also count for
-// that run if you continue (user, 2026-12-11: Extra Chip seemed to do nothing after a continue).
+// Gem shop (user, 2026-12-10): perks bought with gems, kept between games until a game ends with no continue
+// possible (user, 2026-12-13: then every perk is taken away, gems kept; see endLevel). Bought at a game over, they
+// also count for that run if you continue (user, 2026-12-11: Extra Chip seemed to do nothing after a continue).
 const SHOP = [
   { id: 'chip', name: 'Extra Chip', desc: 'One more chip in your stack, every round.', costs: [30, 60, 120] },
   { id: 'reroll', name: 'Extra Reroll', desc: 'One more free NEW CARDS on every upgrade pick.', costs: [20, 50] },
@@ -340,7 +342,8 @@ let owned = loadJSON('pegdrop.shop', {});
 // The Stealer Shield went with the Point Stealer (2026-12-12): its 30 gems are given back, once
 if (owned.shield) { delete owned.shield; localStorage.setItem('pegdrop.shop', JSON.stringify(owned)); addGems(30); }
 const perk = id => owned[id] || 0;
-let shopFlashI = -1, shopFlashT = -9;
+let shopFlashI = -1, shopFlashT = -9, shopWiped = false;   // shopWiped: this game over took the perks away
+function resetShop() { owned = {}; localStorage.setItem('pegdrop.shop', '{}'); shopWiped = true; }
 function buyPerk(i) {
   const it = SHOP[i]; if (!it) return;
   const lvl = perk(it.id);
@@ -1391,6 +1394,8 @@ function endLevel() {
     overRank = recordRun();
     if (total > best) { best = total; newBest = true; localStorage.setItem('pegdrop.best2', String(best)); confetti(); }
     if (level > bestLevel) { bestLevel = level; localStorage.setItem('pegdrop.bestLevel', String(level)); }
+    shopWiped = false;
+    if (!canContinue() && Object.keys(owned).length) resetShop();   // no Second Chance and too few gems: the game is truly over
     sfx.over();
   }
 }
@@ -2549,6 +2554,7 @@ function drawScreens() {
     ctx.lineWidth = 3; ctx.strokeStyle = can ? (hov ? C.gold : C.teal) : 'rgba(255,255,255,0.15)'; ctx.stroke();
     fitText(can ? (cost ? `CONTINUE: STACK REFILLED FOR ◆ ${cost}  (press C)` : `SECOND CHANCE: STACK REFILLED  (press C)`) : `A full stack costs ◆ ${cost} gems  ·  you have ${gems}`,
       CX, CONT_Y + 1, can ? 28 : 24, CONT_W - 50, can ? '#ffffff' : 'rgba(255,255,255,0.4)', 'center', '800');
+    if (shopWiped) fitText('No continue left, so your Gem Shop perks were reset. Your gems are kept.', CX, 846, 24, W - 300, '#ff8fb8', 'center', '700');
     if (time - overAt > 1.0 && Math.sin(time * 4) > -0.3) text(can ? 'or press Space to start a new run' : 'Click or press Space to play again', CX, 885, can ? 30 : 42, C.gold, 'center', '800', 20);
     button('shop', 'GEM SHOP  (press G)', CX - 420, 950, 400, 64, '#3fd8ff', true, 26);
     button('board', 'LEADERBOARD  (press L)', CX + 20, 950, 400, 64, C.pink, true, 26);
@@ -2610,7 +2616,7 @@ const SH_W = 440, SH_H = 270, SH_GAP = 40, SH_Y = 250;
 function drawShop() {
   ctx.fillStyle = 'rgba(3,10,18,0.9)'; ctx.fillRect(0, 0, W, H);
   text('GEM SHOP', CX, 120, 86, '#3fd8ff', 'center', '900', 30);
-  text(shopFrom === 'over' ? 'Perks are yours for good, and count straight away if you continue this game.' : RUN_STATES.includes(shopFrom) ? 'Perks are yours for good, and count in this game from the next round.' : 'Perks are yours for good. They start with your next game.', CX, 196, 30, 'rgba(255,255,255,0.75)', 'center', '600');
+  text(shopFrom === 'over' ? 'Perks count straight away if you continue this game. They reset when a game ends with no continue.' : RUN_STATES.includes(shopFrom) ? 'Perks count in this game from the next round. They reset when a game ends with no continue.' : 'Perks start with your next game. They reset when a game ends with no continue.', CX, 196, 30, 'rgba(255,255,255,0.75)', 'center', '600');
   SHOP.forEach((it, i) => {
     const inRow = Math.min(3, SHOP.length - ((i / 3) | 0) * 3);   // a short last row is centred
     const x = CX - (inRow * SH_W + (inRow - 1) * SH_GAP) / 2 + (i % 3) * (SH_W + SH_GAP), y = SH_Y + ((i / 3) | 0) * (SH_H + SH_GAP);
@@ -2842,7 +2848,7 @@ const TUT = [
   { title: 'GEMS', lines: () => [
       'Every round you clear earns gems: 1 in level 1, 2 in level 2, and so on. Gems are kept between games.',
       'Missed a goal? Spend gems on a fresh stack of chips and keep going. Each retry costs twice the last one.',
-      'Spend gems in the Gem Shop on perks that last for good. When a game ends, see where you placed on the Leaderboard.'],
+      'Spend gems in the Gem Shop on perks. They last until a game ends with no continue left. Then check the Leaderboard.'],
     art(x, y) {
       drawGemIcon(x, y - 10, 70 + 6 * Math.sin(time * 3));
       for (let i = 0; i < 6; i++) {
