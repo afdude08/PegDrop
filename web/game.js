@@ -176,7 +176,7 @@ const UPGRADES = [
   // pegs
   { id: 'bouncyPegs', r: 1, name: 'Bouncy Pegs', desc: 'Two violet pegs that launch chips faster and pay 5x bounce points.', place: 'peg', count: 2 },
   { id: 'magnet', r: 2, name: 'Magnet Peg', desc: 'A green peg that pulls falling chips toward it.', place: 'peg' },
-  { id: 'midasPeg', r: 3, name: 'Midas Peg', desc: 'Any chip that touches it turns golden: x3 on everything.', place: 'peg' },
+  { id: 'midasPeg', r: 3, name: 'Midas Peg', desc: 'Pays $1,000 a hit, and any chip that touches it goes x10 on everything.', place: 'peg' },
   { id: 'clonePeg', r: 4, name: 'Clone Peg', desc: 'Turn any peg pink so it clones chips.', place: 'peg' },
   { id: 'clonePegs3', r: 5, name: '3 Clone Pegs', desc: 'Turn three pegs pink so they clone chips.', place: 'peg', count: 3 },   // user asked, 2026-12-10
   { id: 'goldPeg', r: 2, name: 'Golden Peg', desc: 'A peg that doubles a chip on every drop, for good.', place: 'peg' },
@@ -207,7 +207,7 @@ const WHEEL = [
   { id: 'jackpotPocket', r: 5, wheel: 'JACKPOT|POCKET', name: 'Jackpot Pocket', desc: 'Once per run. A pocket pays x5, bonuses included. A $0 one pays $50,000.', place: 'slot' },
   { id: 'cloneStorm', r: 5, wheel: 'CLONE|STORM', name: 'Clone Storm', desc: 'Place or swap three pink clone walls.', place: 'hole', count: 3 },
   { id: 'goldenStack', r: 5, wheel: 'GOLDEN|STACK', name: 'Golden Stack', desc: 'Two more golden chips at the bottom of your stack, every round.' },
-  { id: 'midasTrio', r: 5, wheel: 'MIDAS|TRIO', name: 'Midas Trio', desc: 'Three Midas pegs: any chip that touches one turns golden.', place: 'peg', count: 3 },
+  { id: 'midasTrio', r: 5, wheel: 'MIDAS|TRIO', name: 'Midas Trio', desc: 'Three Midas pegs: $1,000 a hit, and any chip that touches one goes x10.', place: 'peg', count: 3 },
   // Gold Fever (+4 gold pegs) was taken out for Big Board (user, 2026-12-12: bigger prizes on the board)
   { id: 'bigBoard', r: 5, wheel: 'BIG BOARD|x10', name: 'Big Board', desc: 'Every pocket pays x10 for good, bonuses included. $1 million becomes $10 million.' },
   { id: 'secondLife', r: 5, wheel: 'SECOND|CHANCE', name: 'Second Chance', desc: 'A free full stack the next time you come up short in the Death Match.' },
@@ -263,10 +263,12 @@ let state = 'title';   // title | upgrade | wheel | place | play | over | news
 // The box scrolls (user, 2026-12-12): mouse wheel, the scroll bar on the right (drag it or click the track), arrow keys.
 // A line of just ['---', 'TITLE'] is a divider between this update and earlier ones.
 // What goes in it (user, 2026-12-12): new features and bug fixes only, never looks-only (cosmetic) changes.
-const NEWS_ID = '2026-12-13d';
+const NEWS_ID = '2026-12-13f';
 const NEWS = [
-  ['BIGGER MONEY', 'Every amount is now x10: pockets, goals, bounces, rings and pocket cards. Same game, bigger wins!'],
+  ['FIRST GOAL: $25,000', 'Level 1 round 1 now has a $25,000 goal, up from $10,000.'],
+  ['MIDAS PEG: x10', 'A Midas peg now pays $1,000 a hit, and any chip that touches it goes x10 on everything.'],
   ['---', 'EARLIER UPDATES'],
+  ['BIGGER MONEY', 'Every amount is now x10: pockets, goals, bounces, rings and pocket cards. Same game, bigger wins!'],
   ['RANDOM STARTING BONUS', 'Every run starts with one surprise, like clone walls or a Warp Pocket. A new card under Run Total shows it.'],
   ['CLONE WALLS FIXED', 'Clone walls now clone a chip every time one lands on them, even with lots of chips falling.'],
   ['SOUND KEY IS NOW S', 'Press S to turn the sound on or off.'],
@@ -436,7 +438,7 @@ function goalNow(r) {
 }
 function goalFor(r) {
   const lv = lvlOf(r), i = rndOf(r) - 1;
-  if (lv === 1) return [10000, 50000, 100000, 200000][i];
+  if (lv === 1) return [25000, 50000, 100000, 200000][i];   // round 1 was $10,000: too easy with the $100,000 middle pocket (user, 2026-12-13)
   return 100000 * Math.pow(6, lv - 1) * [1, 1.25, 1.5, 2][i];
 }
 // Death Match continues (user, 2026-12-12): 50 gems each, or free with a Second Chance from the wheel
@@ -516,7 +518,7 @@ const STARTERS = [
   { id: 'warpPocket', name: 'a Warp Pocket', title: 'WARP POCKET', desc: '5 chips a round warp, +1 multiplier', icon: 'warpPocket' },
   { id: 'multPocket', name: 'a Multiplier Pocket', title: 'MULTIPLIER POCKET', desc: 'Each chip there adds +2 multiplier', icon: 'multPocket' },
   { id: 'clonePegs', name: '2 more clone pegs', title: '3 CLONE PEGS', desc: 'Three pink pegs clone your chips', icon: 'clonePegs3' },
-  { id: 'midasPeg', name: 'a Midas peg', title: 'MIDAS PEG', desc: 'Turns chips golden: x3 on everything', icon: 'midasPeg' },
+  { id: 'midasPeg', name: 'a Midas peg', title: 'MIDAS PEG', desc: '$1,000 a hit, and chips go x10', icon: 'midasPeg' },
   { id: 'bouncyPegs', name: '2 bouncy pegs', title: 'BOUNCY PEGS', desc: 'Fling chips, 5x bounce points', icon: 'bouncyPegs' },
   { id: 'magnet', name: 'a magnet peg', title: 'MAGNET PEG', desc: 'Pulls falling chips toward it', icon: 'magnet' },
   { id: 'goldPeg', name: 'a golden peg', title: 'GOLDEN PEG', desc: 'Doubles a chip on every drop', icon: 'goldPeg' },
@@ -607,8 +609,12 @@ function makeChip(x, y, kind) {
   return { x, y, vx: 0, vy: 0, kind, golden: kind === 'golden', charging: kind === 'charging', charge: 1, mult: 1, age: 0, bouncyHits: 0,
     landed: false, lane: -1, fade: 1, still: 0, chkY: y, ghost: 0, spin: 0, trail: [], color, clonedBy: new Set(), wallSeen: new Map() };
 }
-// Everything a chip scores is multiplied by this (gold pegs, golden x3, charge), then by the level's score multiplier
-function chipFactor(b) { return b.mult * (b.golden ? 3 : 1) * b.charge; }
+// Midas peg (user, 2026-12-13; was "turns the chip golden, x3"): pays $1,000 a hit and makes the chip x10
+// on everything. A golden chip (Golden Chip, Golden Stack, Golden Start) is still x3; Midas on one makes it x10.
+const MIDAS_X = 10, MIDAS_PTS = 1000;
+const goldX = c => c.midas ? MIDAS_X : c.golden ? 3 : 1;
+// Everything a chip scores is multiplied by this (gold pegs, golden x3 / Midas x10, charge), then by the level's score multiplier
+function chipFactor(b) { return b.mult * goldX(b) * b.charge; }
 
 function drop() {
   if (!canDrop()) return;
@@ -666,7 +672,7 @@ function onPegHit(p, b, vn) {
   p.flash = 1;
   bounced(b, vn);
   const rm = rowMult[p.row] || 1;
-  if (p.type !== 'bouncy' && vn > 60) bouncePay(b, p.x, p.y, rm, rm > 1 ? C.gold : undefined);
+  if (p.type !== 'bouncy' && vn > 60) bouncePay(b, p.x, p.y, rm * (p.type === 'midas' ? MIDAS_PTS / BOUNCE_PTS : 1), rm > 1 ? C.gold : undefined);
   if (vn > 90) ripples.push({ x: p.x, y: p.y, t: 0, color: p.type === 'pink' ? C.pink : p.type === 'gold' ? C.gold : p.type === 'bouncy' ? C.violet : '#bff6ff' });
   switch (p.type) {
     case 'gold':
@@ -691,10 +697,10 @@ function onPegHit(p, b, vn) {
       bouncyPay(b, p.x, p.y); sfx.boing();
       break;
     case 'midas':
-      if (!b.golden) {
-        b.golden = true; b.color = C.gold;
+      if (!b.midas) {
+        b.midas = b.golden = true; b.color = C.midas;
         burst(p.x, p.y, C.midas, 30, 420);
-        popups.push({ x: p.x, y: p.y - 26, text: 'GOLDEN! x3', color: C.gold, size: 34, t: 0 });
+        popups.push({ x: p.x, y: p.y - 26, text: 'MIDAS! x10', color: C.midas, size: 34, t: 0 });
         sfx.gold(4);
       } else if (vn > 70) tick(p.row, vn);
       break;
@@ -719,7 +725,7 @@ function cloneFrom(b, src) {
   if (!wall) b.clonedBy.add(src);
   src.flash = 1;
   const c = makeChip(b.x, b.y, b.kind);
-  Object.assign(c, { color: b.color, golden: b.golden, charging: b.charging, charge: b.charge, mult: b.mult, age: b.age, clonedBy: new Set(b.clonedBy), wallSeen: new Map(b.wallSeen) });
+  Object.assign(c, { color: b.color, golden: b.golden, midas: b.midas, charging: b.charging, charge: b.charge, mult: b.mult, age: b.age, clonedBy: new Set(b.clonedBy), wallSeen: new Map(b.wallSeen) });
   if (wall) c.wallSeen.set(src, time);   // the clone starts off the wall, so it isn't cloned again straight away
   if (src.x1 !== undefined) {
     // A pink wall: the clone appears on the far side of the wall, moving away from it
@@ -2065,7 +2071,7 @@ function drawChip(x, y, color, label, alpha = 1, rot = 0, r = BR, golden = false
   ctx.globalAlpha = 1;
 }
 function chipLabel(c) {
-  const k = Math.round(c.mult * (c.golden ? 3 : 1) * c.charge * 10) / 10;
+  const k = Math.round(c.mult * goldX(c) * c.charge * 10) / 10;
   if (c.charging) return String(c.charge.toFixed(1));
   if (k > 1) return 'x' + k;
   return c.golden ? '★' : '';
@@ -2229,7 +2235,7 @@ function keyRows() {
   if (has('bouncy')) rows.push(['bouncy', 'flings, 5x points']);
   if (hasW('bouncy')) rows.push(['w:bouncy', 'flings, 5x points']);
   if (has('magnet')) rows.push(['magnet', 'pulls chips']);
-  if (has('midas')) rows.push(['midas', 'turns chips gold']);
+  if (has('midas')) rows.push(['midas', '$1,000, x10 the chip']);
   if (hasW('guide')) rows.push(['w:guide', 'guides chips']);
   return rows;
 }
@@ -2265,7 +2271,7 @@ function drawRight() {
   box(x, 460, w, 150, 'ROUND MULTIPLIER', C.gold);
   const rm = state === 'play' ? roundMult : lvlOf(lv) * multBonus;
   text('x' + rm, x + w / 2, 532, 58, rm > 1 ? C.gold : '#ffffff', 'center', '900', rm > 1 ? 20 : 0);
-  const live = liveChips(), cm = live.length ? Math.max(...live.map(c => Math.round(c.mult * (c.golden ? 3 : 1) * c.charge * 10) / 10)) : 1;
+  const live = liveChips(), cm = live.length ? Math.max(...live.map(c => Math.round(c.mult * goldX(c) * c.charge * 10) / 10)) : 1;
   text(litMult > 1 && state === 'play' ? `chip x${cm}  ·  pockets x${litMult}` : `chip x${cm}`, x + w / 2, 584, 20, cm > 1 || (litMult > 1 && state === 'play') ? C.gold : 'rgba(255,255,255,0.55)', 'center', '700');
 
   box(x, 630, w, 130, 'RUN TOTAL', C.teal);
@@ -2772,7 +2778,7 @@ const TUT = [
       'Example: in level 2 (x2), a golden chip (x3) that has hit a gold peg (x2) earns $100 x 3 x 2 x 2 = $1,200 a bounce, and $120,000 in a $10,000 pocket.'],
     art(x, y) {
       const rows = [['normal', 'Plain peg', '$100 every bounce'], ['gold', 'Gold peg', '$100, and doubles the chip (up to x8; x16 at once with Mega Multiplier)'],
-        ['midas', 'Midas peg', '$100, and turns the chip golden: x3'], ['ring', 'Bonus ring', '$100, plus a $1,000 bonus'],
+        ['midas', 'Midas peg', '$1,000, and makes the chip x10 on everything'], ['ring', 'Bonus ring', '$100, plus a $1,000 bonus'],
         ['pink', 'Pink peg', '$100, and copies the chip, value and all'], ['bouncy', 'Bouncy peg or wall', '$500 a hit, and flings the chip'],
         ['magnet', 'Magnet peg', '$100, and pulls chips toward it'], ['w:guide', 'Guide or pink wall', 'No points: they steer or copy chips']];
       rows.forEach(([k, name, what], i) => {
@@ -2792,7 +2798,7 @@ const TUT = [
       'After level 10 comes the Death Match: endless rounds that pay no gems, and a continue costs 50 gems.'],
     art(x, y) {
       box(x - 230, y - 120, 460, 230, 'LEVEL 1 · ROUND 1 GOAL', C.gold);
-      text('$10,000', x, y - 40, 60, '#ffffff', 'center', '900', 14);
+      text('$25,000', x, y - 40, 60, '#ffffff', 'center', '900', 14);
       const p = 0.5 + 0.5 * Math.sin(time * 1.5);
       rrect(x - 190, y + 20, 380, 30, 15); ctx.fillStyle = 'rgba(255,255,255,0.08)'; ctx.fill();
       rrect(x - 190, y + 20, Math.max(30, 380 * p), 30, 15); ctx.fillStyle = p > 0.97 ? C.gold : C.teal; ctx.fill();
