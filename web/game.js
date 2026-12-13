@@ -33,11 +33,11 @@ const L = CX - SLOT_W * NSLOT / 2, R = CX + SLOT_W * NSLOT / 2;
 const ROWS = 12, PEG_TOP = 225, ROW_H = 52, PR = 8, BR = 17, SR = 4, STICK_HALF = 24;
 const DIV_TOP = 842, FLOOR = 930, FLOOR3D = 1040, FLARE = 1.1, DROP_Y = 172, BOARD_TOP = 96;
 const G = 1900, REST = 0.38, JIT = 40, MAXV = 1300;
-const START_CHIPS = 5, GOLD_START = 4, RING_COUNT = 3, RING_PTS = 100, BOUNCE_PTS = 10, BOUNCY_X = 5, MAX_LIVE = 40;   // was 24 (user, 2026-12-13: clones stopped appearing with many chips falling)
+const START_CHIPS = 5, GOLD_START = 4, RING_COUNT = 3, RING_PTS = 1000, BOUNCE_PTS = 100,   /* x10 with every amount (user, 2026-12-13) */ BOUNCY_X = 5, MAX_LIVE = 40;   // was 24 (user, 2026-12-13: clones stopped appearing with many chips falling)
 const DROP_GAP = 0.25;   // seconds between drops: chips can be dropped one after another
 const BOUNCY_SECONDS = 12;   // after this long in play, bouncy pieces stop flinging (and paying for) a chip
 const WARPS_PER_LEVEL = 5;
-const BASE_VALUES = [100, 500, 1000, 0, 10000, 0, 1000, 500, 100];
+const BASE_VALUES = [1000, 5000, 10000, 0, 100000, 0, 10000, 5000, 1000];   // all amounts went x10 (user, 2026-12-13): same game, bigger numbers
 
 const C = {
   teal: '#2ee6d6', gold: '#ffc53d', pink: '#ff4fae', ring: '#9fe8ff', ink: '#06121f',
@@ -59,13 +59,13 @@ const RARITY = {
   5: { stars: '★★★★★', name: 'LEGENDARY', color: '#ff8a3d', weight: 0.25, bg: '#4a2108' },
 };
 
-// Pocket colors (user, 2026-12-10, so only the Point Stealer is red): $10,000 green, $1,000 blue,
-// $500 gold, $100 slate, $0 black
+// Pocket colors (user, 2026-12-10, so only the Point Stealer is red): $100,000 green, $10,000 blue,
+// $5,000 gold, $1,000 slate, $0 black
 function slotColor(base) {
-  if (base >= 10000) return '#2fd47f';
-  if (base >= 1000) return '#3f8cff';
-  if (base >= 500) return '#ffc53d';
-  if (base >= 100) return '#5b6f8f';
+  if (base >= 100000) return '#2fd47f';
+  if (base >= 10000) return '#3f8cff';
+  if (base >= 5000) return '#ffc53d';
+  if (base >= 1000) return '#5b6f8f';
   return '#22262e';
 }
 // Up to $999 billion in full; from a trillion up, in words with 3 figures ("$8.30 quintillion"),
@@ -180,7 +180,7 @@ const UPGRADES = [
   { id: 'clonePeg', r: 4, name: 'Clone Peg', desc: 'Turn any peg pink so it clones chips.', place: 'peg' },
   { id: 'clonePegs3', r: 5, name: '3 Clone Pegs', desc: 'Turn three pegs pink so they clone chips.', place: 'peg', count: 3 },   // user asked, 2026-12-10
   { id: 'goldPeg', r: 2, name: 'Golden Peg', desc: 'A peg that doubles a chip on every drop, for good.', place: 'peg' },
-  { id: 'ringPeg', r: 1, name: 'Bonus Ring', desc: 'A ring peg worth $100 on every drop, for good.', place: 'peg' },
+  { id: 'ringPeg', r: 1, name: 'Bonus Ring', desc: 'A ring peg worth $1,000 on every drop, for good.', place: 'peg' },
   { id: 'removePeg', r: 1, name: 'Remove Peg', desc: 'Take a peg off the board to open up a path.', place: 'peg' },
   { id: 'removePegs', r: 3, name: 'Remove 3 Pegs', desc: 'Take three pegs off the board.', place: 'peg', count: 3 },
   // walls
@@ -189,12 +189,12 @@ const UPGRADES = [
   { id: 'bouncyWalls', r: 3, name: 'Bouncy Walls', desc: 'Place or swap three violet walls: ricochet traps that pay 5x bounce points.', place: 'hole', count: 3 },
   { id: 'cloneWall', r: 3, name: 'Clone Wall', desc: 'A pink wall that clones each chip that hits it.', place: 'hole' },
   // pockets
-  { id: 'pocket3', r: 1, name: 'Pocket +$3,000', desc: 'Pick any pocket. It pays $3,000 more in round 1, doubling every round.', place: 'slot', bonus: 3000 },
-  { id: 'pocket6', r: 2, name: 'Pocket +$6,000', desc: 'Pick any pocket. It pays $6,000 more in round 1, doubling every round.', place: 'slot', bonus: 6000 },
-  { id: 'pocket10', r: 3, name: 'Pocket +$10,000', desc: 'Pick any pocket. It pays $10,000 more in round 1, doubling every round.', place: 'slot', bonus: 10000 },
-  { id: 'slotBoost', r: 1, name: 'Pocket Boost', desc: 'All a pocket pays goes x1.5, bonuses included. A $0 pocket becomes $500.', place: 'slot' },
-  { id: 'doubleSlot', r: 2, name: 'Double Pocket', desc: 'Doubles all a pocket pays, bonuses included. A $0 pocket becomes $1,000.', place: 'slot' },
-  { id: 'bonanza', r: 3, name: 'Bonanza', desc: 'Every pocket pays more. $10K to $50K in round 1, and it grows every round.' },
+  { id: 'pocket3', r: 1, name: 'Pocket +$30,000', desc: 'Pick any pocket. It pays $30,000 more in round 1, doubling every round.', place: 'slot', bonus: 30000 },
+  { id: 'pocket6', r: 2, name: 'Pocket +$60,000', desc: 'Pick any pocket. It pays $60,000 more in round 1, doubling every round.', place: 'slot', bonus: 60000 },
+  { id: 'pocket10', r: 3, name: 'Pocket +$100,000', desc: 'Pick any pocket. It pays $100,000 more in round 1, doubling every round.', place: 'slot', bonus: 100000 },
+  { id: 'slotBoost', r: 1, name: 'Pocket Boost', desc: 'All a pocket pays goes x1.5, bonuses included. A $0 pocket becomes $5,000.', place: 'slot' },
+  { id: 'doubleSlot', r: 2, name: 'Double Pocket', desc: 'Doubles all a pocket pays, bonuses included. A $0 pocket becomes $10,000.', place: 'slot' },
+  { id: 'bonanza', r: 3, name: 'Bonanza', desc: 'Every pocket pays more. $100K to $500K in round 1, and it grows every round.' },
   { id: 'warpPocket', r: 3, name: 'Warp Pocket', desc: '5 chips a round warp up top, +1 multiplier each. Stack it: +5 warps, +1 more.', place: 'slot' },
   { id: 'multPocket', r: 3, name: 'Multiplier Pocket', desc: 'Each chip landing here adds +2 to the round multiplier for the rest of the round.', place: 'slot' },
   // other
@@ -204,7 +204,7 @@ const UPGRADES = [
 // Death Match wheel prizes: all legendary, only won on the wheel, never in the card draft
 const WHEEL = [
   { id: 'megaBonanza', r: 5, wheel: 'MEGA|BONANZA', name: 'Mega Bonanza', desc: 'A double Bonanza: every pocket pays twice what a Bonanza adds.' },
-  { id: 'jackpotPocket', r: 5, wheel: 'JACKPOT|POCKET', name: 'Jackpot Pocket', desc: 'Once per run. A pocket pays x5, bonuses included. A $0 one pays $5,000.', place: 'slot' },
+  { id: 'jackpotPocket', r: 5, wheel: 'JACKPOT|POCKET', name: 'Jackpot Pocket', desc: 'Once per run. A pocket pays x5, bonuses included. A $0 one pays $50,000.', place: 'slot' },
   { id: 'cloneStorm', r: 5, wheel: 'CLONE|STORM', name: 'Clone Storm', desc: 'Place or swap three pink clone walls.', place: 'hole', count: 3 },
   { id: 'goldenStack', r: 5, wheel: 'GOLDEN|STACK', name: 'Golden Stack', desc: 'Two more golden chips at the bottom of your stack, every round.' },
   { id: 'midasTrio', r: 5, wheel: 'MIDAS|TRIO', name: 'Midas Trio', desc: 'Three Midas pegs: any chip that touches one turns golden.', place: 'peg', count: 3 },
@@ -263,12 +263,13 @@ let state = 'title';   // title | upgrade | wheel | place | play | over | news
 // The box scrolls (user, 2026-12-12): mouse wheel, the scroll bar on the right (drag it or click the track), arrow keys.
 // A line of just ['---', 'TITLE'] is a divider between this update and earlier ones.
 // What goes in it (user, 2026-12-12): new features and bug fixes only, never looks-only (cosmetic) changes.
-const NEWS_ID = '2026-12-13c';
+const NEWS_ID = '2026-12-13d';
 const NEWS = [
+  ['BIGGER MONEY', 'Every amount is now x10: pockets, goals, bounces, rings and pocket cards. Same game, bigger wins!'],
+  ['---', 'EARLIER UPDATES'],
   ['RANDOM STARTING BONUS', 'Every run starts with one surprise, like clone walls or a Warp Pocket. A new card under Run Total shows it.'],
   ['CLONE WALLS FIXED', 'Clone walls now clone a chip every time one lands on them, even with lots of chips falling.'],
   ['SOUND KEY IS NOW S', 'Press S to turn the sound on or off.'],
-  ['---', 'EARLIER UPDATES'],
   ['BIGGER DEATH MATCH BONANZAS', 'In the Death Match, Bonanza and Mega Bonanza now grow with each round\'s goal.'],
   ['BIG BOARD FIXED', 'Big Board in the Death Match now makes every pocket pay x10, bonuses and all.'],
   ['GEM REFILL: +250 GEMS', 'Gem Refill in the Death Match now adds 250 gems to whatever you have left.'],
@@ -418,7 +419,7 @@ const keys = {};
 // The game is 10 levels of 4 rounds. `level` in the code counts rounds: 1 to 40, then the Death Match.
 // Level 1: $1,000, $5,000, $10,000, $20,000. Each later level starts at 6x the last level's start
 // and goes 1x, 1.25x, 1.5x, 2x of that (user, 2026-12-10: was 4x a level, too easy with clones and Warps)
-// (level 2: $60,000 to $120,000 ... level 10: $100,776,960,000 to $201,553,920,000).
+// (level 2: $600,000 to $1.2 million ... level 10: $1.01 trillion to $2.02 trillion; all x10 since 2026-12-13).
 // After level 10 comes the Death Match: endless rounds (goals keep going the same way, as levels 11, 12...),
 // a legendary prize wheel after every cleared round, no gems, and 50-gem continues (2026-12-12; there were none before).
 const LEVELS = 10, ROUNDS_PER = 4, LAST_ROUND = LEVELS * ROUNDS_PER;
@@ -435,8 +436,8 @@ function goalNow(r) {
 }
 function goalFor(r) {
   const lv = lvlOf(r), i = rndOf(r) - 1;
-  if (lv === 1) return [1000, 5000, 10000, 20000][i];
-  return 10000 * Math.pow(6, lv - 1) * [1, 1.25, 1.5, 2][i];
+  if (lv === 1) return [10000, 50000, 100000, 200000][i];
+  return 100000 * Math.pow(6, lv - 1) * [1, 1.25, 1.5, 2][i];
 }
 // Death Match continues (user, 2026-12-12): 50 gems each, or free with a Second Chance from the wheel
 const DM_CONTINUE = 50;
@@ -460,9 +461,9 @@ function lightPocket(s) {
 // Double Pocket: x2, or $1,000 if the pocket pays $0. Bonuses added later are boosted too, since this is worked out fresh.
 function slotValue(s) {
   let v = s.base + s.bonus;
-  for (let k = 0; k < s.boost; k++) v = v > 0 ? Math.round(v * 1.5) : 500;
-  for (let k = 0; k < s.dbl; k++) v = v > 0 ? v * 2 : 1000;
-  for (let k = 0; k < (s.jack || 0); k++) v = v > 0 ? v * 5 : 5000;
+  for (let k = 0; k < s.boost; k++) v = v > 0 ? Math.round(v * 1.5) : 5000;
+  for (let k = 0; k < s.dbl; k++) v = v > 0 ? v * 2 : 10000;
+  for (let k = 0; k < (s.jack || 0); k++) v = v > 0 ? v * 5 : 50000;
   for (let k = 0; k < (s.big || 0); k++) v *= 10;   // Big Board: the whole pocket, bonuses and all (user, 2026-12-12)
   return v;
 }
@@ -884,8 +885,8 @@ function land(b) {
     bestDrop = Math.max(bestDrop, pts); runBestDrop = Math.max(runBestDrop, pts);
     const col = slotColor(s.base);
     // (no +$ / STOLEN / BUST / CLONE pop-ups, 2026-12-13: unreadable with many chips falling, user had them removed)
-    burst(cx, FLOOR - 40, col, pts >= 10000 ? 70 : 24, pts >= 10000 ? 700 : 380);
-    if (s.base >= 10000 || pts >= 20000) {
+    burst(cx, FLOOR - 40, col, pts >= 100000 ? 70 : 24, pts >= 100000 ? 700 : 380);
+    if (s.base >= 100000 || pts >= 200000) {
       sfx.big();   // (no screen shake, 2026-12-10; no MEGA WIN / JACKPOT banner, 2026-12-12: user had them removed)
     } else sfx.land(s.base);
   }
@@ -954,7 +955,7 @@ const sfx = {
   boing() { if (time - lastBoing < 0.05) return; lastBoing = time; tone(nf(-7), 0.22, 'sine', 0.16, 0, 2.2); },
   clone() { tone(nf(5), 0.22, 'sawtooth', 0.05, 0, 2); tone(nf(17), 0.22, 'sine', 0.12, 0.08); },
   warp() { tone(nf(-12), 0.5, 'sawtooth', 0.06, 0, 4); tone(nf(12), 0.3, 'sine', 0.1, 0.25); },
-  land(v) { const n = v >= 1000 ? 7 : v >= 500 ? 3 : -2; tone(nf(n), 0.35, 'sine', 0.22); tone(nf(n + 7), 0.3, 'triangle', 0.08, 0.06); },
+  land(v) { const n = v >= 10000 ? 7 : v >= 5000 ? 3 : -2; tone(nf(n), 0.35, 'sine', 0.22); tone(nf(n + 7), 0.3, 'triangle', 0.08, 0.06); },
   bust() { tone(nf(-24), 0.45, 'sawtooth', 0.1, 0, 0.7); },
   big() { [0, 4, 7, 12, 16, 19, 24].forEach((s, i) => tone(nf(s), 0.35, i % 2 ? 'triangle' : 'square', 0.08, i * 0.07)); },
   goal() { [7, 12, 16, 19].forEach((s, i) => tone(nf(s), 0.3, 'triangle', 0.12, i * 0.09)); },
@@ -1038,9 +1039,9 @@ function slotEffect(id, s) {
 }
 let bonanzaWon = 0, bonanzaName = '';
 // Bonanza (user, 2026-12-11): what it adds to every pocket depends on the round you're about to play.
-// Level 1: $10K-$50K, $50K-$100K, $100K-$200K, $200K-$400K; each later level is 4x the one before
+// Level 1: $100K-$500K, $500K-$1M, $1M-$2M, $2M-$4M (x10 since 2026-12-13); each later level is 4x the one before
 // (the Death Match keeps going as levels 11, 12...). Drawn in 9 even steps. Mega Bonanza pays double.
-const BONANZA_L1 = [[10000, 50000], [50000, 100000], [100000, 200000], [200000, 400000]];
+const BONANZA_L1 = [[100000, 500000], [500000, 1000000], [1000000, 2000000], [2000000, 4000000]];
 // In the Death Match (user, 2026-12-13: scores reach sextillions, so the fixed amounts were far too small) a Bonanza
 // adds 1% to 4% of the round's goal to every pocket instead, so it grows with the run (Mega Bonanza: 2% to 8%).
 // Never less than the old table amount.
@@ -1853,7 +1854,7 @@ function drawSlots() {
     const fg = ctx.createLinearGradient(0, FLOOR, 0, FLOOR3D);
     fg.addColorStop(0, col); fg.addColorStop(1, shade(col, 0.35));
     ctx.fillStyle = fg; ctx.globalAlpha = 0.85; ctx.fill(); ctx.globalAlpha = 1;
-    if (s.flash > 0 || s.base >= 10000) { ctx.shadowColor = col; ctx.shadowBlur = 20 + 30 * s.flash; ctx.fill(); ctx.shadowBlur = 0; }
+    if (s.flash > 0 || s.base >= 100000) { ctx.shadowColor = col; ctx.shadowBlur = 20 + 30 * s.flash; ctx.fill(); ctx.shadowBlur = 0; }
     ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.lineWidth = 2; ctx.stroke();
     const mt = (x0 + x1) / 2, mb = (b0 + b1) / 2, skew = (mb - mt) / (FLOOR3D - FLOOR), my2 = (FLOOR + FLOOR3D) / 2;
     ctx.save();
@@ -2353,7 +2354,7 @@ function drawIcon(u, x, y) {
   } else if (u.place === 'slot') {
     rrect(x - 52, y - 34, 104, 76, 12);
     const warpy = id === 'warpPocket' || id === 'warpPockets3';
-    ctx.fillStyle = warpy ? '#2a1850' : slotColor(u.bonus ? 0 : id === 'multPocket' ? 10000 : 500); ctx.fill();
+    ctx.fillStyle = warpy ? '#2a1850' : slotColor(u.bonus ? 0 : id === 'multPocket' ? 100000 : 5000); ctx.fill();
     if (warpy) {
       if (id === 'warpPockets3') text('x3', x + 40, y - 40, 30, C.gold, 'center', '900', 10);
       for (let k = 0; k < 3; k++) { ctx.strokeStyle = `rgba(176,125,255,${0.9 - k * 0.25})`; ctx.lineWidth = 3; ctx.beginPath(); ctx.ellipse(x, y + 4, 38 - k * 11, 16 - k * 4, 0, time * 3 + k, time * 3 + k + 4.5); ctx.stroke(); }
@@ -2364,11 +2365,11 @@ function drawIcon(u, x, y) {
   } else if (id === 'bigBoard') {
     // one small pocket growing into one big glowing one (user, 2026-12-12: the old row of pockets looked like Bonanza's)
     rrect(x - 64, y - 6, 34, 40, 6); ctx.fillStyle = '#5b6f8f'; ctx.fill();
-    fitText('$1K', x - 47, y + 14, 15, 30, '#ffffff', 'center', '900');
+    fitText('$10K', x - 47, y + 14, 15, 30, '#ffffff', 'center', '900');
     ctx.fillStyle = C.gold; ctx.beginPath(); ctx.moveTo(x - 24, y + 6); ctx.lineTo(x - 10, y + 6); ctx.lineTo(x - 10, y - 2); ctx.lineTo(x + 2, y + 14); ctx.lineTo(x - 10, y + 30); ctx.lineTo(x - 10, y + 22); ctx.lineTo(x - 24, y + 22); ctx.fill();
     rrect(x + 6, y - 42, 60, 82, 10); ctx.fillStyle = '#2fd47f'; ctx.shadowColor = '#2fd47f'; ctx.shadowBlur = 22; ctx.fill(); ctx.shadowBlur = 0;
     ctx.lineWidth = 3; ctx.strokeStyle = '#ffffff'; ctx.stroke();
-    fitText('$10K', x + 36, y - 6, 22, 54, '#06121f', 'center', '900');
+    fitText('$100K', x + 36, y - 6, 22, 54, '#06121f', 'center', '900');
     fitText('x10', x + 36, y + 22, 20, 54, '#06121f', 'center', '900');
   } else if (id === 'secondLife') {
     drawChip(x - 16, y + 10, CHIP_COLORS[0], '', 1, 0, 28); drawChip(x + 16, y - 6, CHIP_COLORS[0], '', 1, 1, 28);
@@ -2380,7 +2381,7 @@ function drawIcon(u, x, y) {
   } else if (id === 'goldRush') {
     [[-34, 14], [0, -16], [34, 14]].forEach(([dx, dy]) => drawPeg({ x: x + dx, y: y + dy, r: 11, type: 'gold', base: 'x', flash: 0 }));
   } else if (id === 'bonanza' || id === 'megaBonanza') {
-    for (let k = 0; k < 5; k++) { rrect(x - 62 + k * 25, y + 4, 22, 34, 5); ctx.fillStyle = slotColor([100, 1000, 10000, 1000, 100][k]); ctx.fill(); }
+    for (let k = 0; k < 5; k++) { rrect(x - 62 + k * 25, y + 4, 22, 34, 5); ctx.fillStyle = slotColor([1000, 10000, 100000, 10000, 1000][k]); ctx.fill(); }
     text(id === 'megaBonanza' ? '$$' : '$', x, y - 22, 48, C.gold, 'center', '900', 16);   // user, 2026-12-12: one $ for Bonanza, two for Mega, no +
   } else if (id === 'bigMult') {
     text('x16', x, y, 64, C.gold, 'center', '900', 22);
@@ -2757,23 +2758,23 @@ const TUT = [
   { title: 'DROP YOUR CHIPS', lines: () => [
       LITE ? 'Tap where you want a chip to drop. Keep tapping to drop more.' : 'Aim with the mouse or arrow keys, then click or press Space to drop a chip. Keep going to drop more.',
       'Every peg a chip bounces off pays a little. The pocket it lands in at the bottom pays the most.',
-      'The pockets pay $100 up to $10,000 in the middle. The two $0 pockets pay nothing.'],
+      'The pockets pay $1,000 up to $100,000 in the middle. The two $0 pockets pay nothing.'],
     art(x, y) {
       for (let r = 0; r < 3; r++) for (let c = 0; c < 6 + r; c++) drawPeg({ x: x + (c - (5 + r) / 2) * 56, y: y - 60 + r * 46, r: PR, type: r === 1 && c === 3 ? 'gold' : 'normal', base: 'normal', flash: 0, used: false });
       drawChip(x - 28, y - 112, CHIP_COLORS[0], '', 1, time * 2, 20);
-      [100, 1000, 10000, 1000, 100].forEach((v, i) => {
+      [1000, 10000, 100000, 10000, 1000].forEach((v, i) => {
         rrect(x - 290 + i * 118, y + 92, 108, 52, 10); ctx.fillStyle = slotColor(v); ctx.fill();
         fitText(money(v), x - 236 + i * 118, y + 119, 26, 98, '#06121f', 'center', '900');
       });
     } },
   { title: 'WHAT EACH PEG IS WORTH', artY: 335, linesY: 735, lines: () => [
       'Every amount is multiplied by the chip\'s value and the round multiplier (x1 in level 1, x2 in level 2...). A lit row doubles its pegs again.',
-      'Example: in level 2 (x2), a golden chip (x3) that has hit a gold peg (x2) earns $10 x 3 x 2 x 2 = $120 a bounce, and $12,000 in a $1,000 pocket.'],
+      'Example: in level 2 (x2), a golden chip (x3) that has hit a gold peg (x2) earns $100 x 3 x 2 x 2 = $1,200 a bounce, and $120,000 in a $10,000 pocket.'],
     art(x, y) {
-      const rows = [['normal', 'Plain peg', '$10 every bounce'], ['gold', 'Gold peg', '$10, and doubles the chip (up to x8; x16 at once with Mega Multiplier)'],
-        ['midas', 'Midas peg', '$10, and turns the chip golden: x3'], ['ring', 'Bonus ring', '$10, plus a $100 bonus'],
-        ['pink', 'Pink peg', '$10, and copies the chip, value and all'], ['bouncy', 'Bouncy peg or wall', '$50 a hit, and flings the chip'],
-        ['magnet', 'Magnet peg', '$10, and pulls chips toward it'], ['w:guide', 'Guide or pink wall', 'No points: they steer or copy chips']];
+      const rows = [['normal', 'Plain peg', '$100 every bounce'], ['gold', 'Gold peg', '$100, and doubles the chip (up to x8; x16 at once with Mega Multiplier)'],
+        ['midas', 'Midas peg', '$100, and turns the chip golden: x3'], ['ring', 'Bonus ring', '$100, plus a $1,000 bonus'],
+        ['pink', 'Pink peg', '$100, and copies the chip, value and all'], ['bouncy', 'Bouncy peg or wall', '$500 a hit, and flings the chip'],
+        ['magnet', 'Magnet peg', '$100, and pulls chips toward it'], ['w:guide', 'Guide or pink wall', 'No points: they steer or copy chips']];
       rows.forEach(([k, name, what], i) => {
         const cx = x - 680 + (i % 2) * 700, cy = y - 20 + ((i / 2) | 0) * 98;
         ctx.save(); ctx.translate(cx + 40, cy); ctx.scale(2.6, 2.6); ctx.translate(-(cx + 40), -cy);
@@ -2791,7 +2792,7 @@ const TUT = [
       'After level 10 comes the Death Match: endless rounds that pay no gems, and a continue costs 50 gems.'],
     art(x, y) {
       box(x - 230, y - 120, 460, 230, 'LEVEL 1 · ROUND 1 GOAL', C.gold);
-      text('$1,000', x, y - 40, 60, '#ffffff', 'center', '900', 14);
+      text('$10,000', x, y - 40, 60, '#ffffff', 'center', '900', 14);
       const p = 0.5 + 0.5 * Math.sin(time * 1.5);
       rrect(x - 190, y + 20, 380, 30, 15); ctx.fillStyle = 'rgba(255,255,255,0.08)'; ctx.fill();
       rrect(x - 190, y + 20, Math.max(30, 380 * p), 30, 15); ctx.fillStyle = p > 0.97 ? C.gold : C.teal; ctx.fill();
