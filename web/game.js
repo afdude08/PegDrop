@@ -36,7 +36,7 @@ const G = 1900, REST = 0.38, JIT = 40, MAXV = 1300;
 const START_CHIPS = 5, GOLD_START = 4, RING_COUNT = 3, RING_PTS = 1000, BOUNCE_PTS = 100,   /* x10 with every amount (user, 2026-12-13) */ BOUNCY_X = 5, MAX_LIVE = 40;   // was 24 (user, 2026-12-13: clones stopped appearing with many chips falling)
 const DROP_GAP = 0.25;   // seconds between drops: chips can be dropped one after another
 const BOUNCY_SECONDS = 12;   // after this long in play, bouncy pieces stop flinging (and paying for) a chip
-const WARPS_PER_LEVEL = 5;
+const WARPS_PER_LEVEL = 5, MULT_CHIPS = 10;
 const BASE_VALUES = [1000, 5000, 10000, 0, 100000, 0, 10000, 5000, 1000];   // all amounts went x10 (user, 2026-12-13): same game, bigger numbers
 
 const C = {
@@ -72,7 +72,8 @@ function slotColor(base) {
 // since past about 9 quadrillion the game can't hold every digit anyway
 // Money from $1 million up is written in words (user, 2026-12-10; was from $1 trillion): $1.5 million, $201.55 billion.
 // Up to 2 decimals, trailing zeros dropped.
-const BIG_NAMES = ['million', 'billion', 'trillion', 'quadrillion', 'quintillion', 'sextillion', 'septillion', 'octillion', 'nonillion', 'decillion'];
+const BIG_NAMES = ['million', 'billion', 'trillion', 'quadrillion', 'quintillion', 'sextillion', 'septillion', 'octillion', 'nonillion', 'decillion',
+  'undecillion', 'duodecillion', 'tredecillion', 'quattuordecillion', 'quindecillion', 'sexdecillion', 'septendecillion', 'octodecillion', 'novemdecillion', 'vigintillion'];
 function money(n) {
   if (n < 0) return '-' + money(-n);
   const a = Math.abs(n);
@@ -189,14 +190,16 @@ const UPGRADES = [
   { id: 'bouncyWalls', r: 3, name: 'Bouncy Walls', desc: 'Place or swap three violet walls: ricochet traps that pay 5x bounce points.', place: 'hole', count: 3 },
   { id: 'cloneWall', r: 3, name: 'Clone Wall', desc: 'A pink wall that clones each chip that hits it.', place: 'hole' },
   // pockets
-  { id: 'pocket3', r: 1, name: 'Pocket +$30,000', desc: 'Pick any pocket. It pays $30,000 more in round 1, doubling every round.', place: 'slot', bonus: 30000 },
-  { id: 'pocket6', r: 2, name: 'Pocket +$60,000', desc: 'Pick any pocket. It pays $60,000 more in round 1, doubling every round.', place: 'slot', bonus: 60000 },
-  { id: 'pocket10', r: 3, name: 'Pocket +$100,000', desc: 'Pick any pocket. It pays $100,000 more in round 1, doubling every round.', place: 'slot', bonus: 100000 },
-  { id: 'slotBoost', r: 1, name: 'Pocket Boost', desc: 'All a pocket pays goes x1.5, bonuses included. A $0 pocket becomes $5,000.', place: 'slot' },
-  { id: 'doubleSlot', r: 2, name: 'Double Pocket', desc: 'Doubles all a pocket pays, bonuses included. A $0 pocket becomes $10,000.', place: 'slot' },
-  { id: 'bonanza', r: 3, name: 'Bonanza', desc: 'Every pocket pays more. $100K to $500K in round 1, and it grows every round.' },
+  // Pocket + cards (user, 2026-12-14; they used to double every round, far faster than the goals): the printed
+  // amount, or a share (5% / 10% / 20%) of upgradeBase() for the round once that's bigger. Pocket +$30,000 and Pocket Boost went from 1 star to 2.
+  { id: 'pocket3', r: 2, name: 'Pocket +$30,000', desc: 'A pocket pays $30,000 more, and the amount grows every round.', place: 'slot', bonus: 30000, share: 0.05 },
+  { id: 'pocket6', r: 2, name: 'Pocket +$60,000', desc: 'A pocket pays $60,000 more, and the amount grows every round.', place: 'slot', bonus: 60000, share: 0.10 },
+  { id: 'pocket10', r: 3, name: 'Pocket +$100,000', desc: 'A pocket pays $100,000 more, and the amount grows every round.', place: 'slot', bonus: 100000, share: 0.20 },
+  { id: 'slotBoost', r: 2, name: 'Pocket Boost', desc: 'All a pocket pays goes x1.5. A $0 pocket becomes $5,000. Once per pocket.', place: 'slot' },
+  { id: 'doubleSlot', r: 2, name: 'Double Pocket', desc: 'Doubles all a pocket pays. A $0 pocket becomes $10,000. Once per pocket.', place: 'slot' },
+  { id: 'bonanza', r: 3, name: 'Bonanza', desc: 'Every pocket pays $25K to $100K more, and the amount grows every round.' },
   { id: 'warpPocket', r: 3, name: 'Warp Pocket', desc: '5 chips a round warp up top, +1 multiplier each. Stack it: +5 warps, +1 more.', place: 'slot' },
-  { id: 'multPocket', r: 3, name: 'Multiplier Pocket', desc: 'Each chip landing here adds +2 to the round multiplier for the rest of the round.', place: 'slot' },
+  { id: 'multPocket', r: 3, name: 'Multiplier Pocket', desc: 'The first 10 chips a round that land here add +2 to the round multiplier.', place: 'slot' },
   // other
   { id: 'goldRush', r: 2, name: 'Gold Rush', desc: 'Three more gold pegs appear on every drop.' },
   { id: 'bigMult', r: 5, name: 'Mega Multiplier', desc: 'One gold peg hit now makes a chip x16 straight away.' },
@@ -209,17 +212,18 @@ const WHEEL = [
   { id: 'goldenStack', r: 5, wheel: 'GOLDEN|STACK', name: 'Golden Stack', desc: 'Two more golden chips at the bottom of your stack, every round.' },
   { id: 'midasTrio', r: 5, wheel: 'MIDAS|TRIO', name: 'Midas Trio', desc: 'Three Midas pegs: $1,000 a hit, and any chip that touches one goes x10.', place: 'peg', count: 3 },
   // Gold Fever (+4 gold pegs) was taken out for Big Board (user, 2026-12-12: bigger prizes on the board)
-  { id: 'bigBoard', r: 5, wheel: 'BIG BOARD|x10', name: 'Big Board', desc: 'Every pocket pays x10 for good, bonuses included. $1 million becomes $10 million.' },
+  { id: 'bigBoard', r: 5, wheel: 'BIG BOARD|x10', name: 'Big Board', desc: 'Once per run. Every pocket pays x10 for good, bonuses included.' },
   { id: 'secondLife', r: 5, wheel: 'SECOND|CHANCE', name: 'Second Chance', desc: 'A free full stack the next time you come up short in the Death Match.' },
   { id: 'gemRefill', r: 5, wheel: 'GEM|REFILL', name: 'Gem Refill', desc: 'Adds 250 gems to whatever you have left.' },
   // 3 Warp Pockets (user, 2026-12-12): took Golden Stack's wedge on the Perk Wheel's level 3, in the same purple
   { id: 'warpPockets3', r: 5, wheel: '3 WARP|POCKETS', name: '3 Warp Pockets', desc: 'Place three Warp Pockets. Each warps 5 chips a round, +1 multiplier each.', place: 'slot', count: 3 },
-  { id: 'multSurge', r: 5, wheel: 'MULTIPLIER|SURGE', name: 'Multiplier Surge', desc: 'Every round\'s starting multiplier is x5 for the rest of the game.' },
+  { id: 'multSurge', r: 5, wheel: 'MULTIPLIER|SURGE', name: 'Multiplier Surge', desc: 'Once per run. Every round\'s starting multiplier is x5 for the rest of the game.' },
 ];
 const upgradeById = Object.fromEntries(UPGRADES.concat(WHEEL).map(u => [u.id, u]));
 // The Death Match wheel: +5 Chips was swapped for a second Clone Storm (user, 2026-12-11); Gold Fever became Big Board,
 // Golden Stack became Second Life (renamed Second Chance, user 2026-12-12), and Gem Refill was added as a 9th wedge (user, 2026-12-12). Golden Stack stays on the Perk Wheel.
-const DM_WHEEL = ['megaBonanza', 'cloneStorm', 'jackpotPocket', 'gemRefill', 'secondLife', 'cloneStorm', 'midasTrio', 'bigBoard', 'multSurge'].map(id => upgradeById[id]);
+// One Clone Storm wedge, not two (user, 2026-12-14: clone walls came up too often), so the wheel has 8 wedges.
+const DM_WHEEL = ['megaBonanza', 'cloneStorm', 'jackpotPocket', 'gemRefill', 'secondLife', 'midasTrio', 'bigBoard', 'multSurge'].map(id => upgradeById[id]);
 // Perk Wheel (user, 2026-12-10): after a cleared round you can spin this instead of picking a card.
 // Good prizes, but one wedge is the Point Stealer: a random pocket turns red for the next round and
 // takes its amount away from your score instead of paying it.
@@ -246,7 +250,13 @@ const PERK_LEVEL_COLORS = [PERK_COLORS,
 const PERK_COST = [25, 50, 75];   // gems a spin, per level (user, 2026-12-10; was free / 10 / 25)
 // Jackpot Slots is once per run (user, 2026-12-12): after it, its wedge is a second Mega Bonanza, so a Jackpot can save
 // one round, never carry a run forever
-const perkList = i => PERK_LEVELS[i].map(u => u.id === 'jackpotDrop' && jpUsed ? PERK_LEVELS[2][0] : u);
+const perkList = i => PERK_LEVELS[i].map(u => u.id === 'jackpotDrop' && jpUsed ? PERK_LEVELS[2][0] : oncePerRun(u));
+// Jackpot Pocket, Big Board and Multiplier Surge are once per run (Big Board and Surge since 2026-12-14: won again and
+// again they made Death Match scores run away); once taken, their wedge is a Mega Bonanza
+const oncePerRun = u => (u.id === 'jackpotPocket' || u.id === 'bigBoard' || u.id === 'multSurge') && taken[u.id] ? upgradeById.megaBonanza : u;
+// Perk Wheel levels open as the game goes on (user, 2026-12-14: 250 starting gems bought three level 3 spins in level 1)
+const PERK_OPENS = [1, 3, 6];
+const perkOpen = i => lvlOf(level) >= PERK_OPENS[i];
 const PERK_LEVEL_INFO = ['Good prizes', 'Bigger prizes', 'Legendary · JACKPOT'];
 const STEAL_RED = '#ff2d4a';
 // What one chip in the red pocket takes: a share of this round's goal, 20% / 40% / 60% for a level 1 / 2 / 3 wheel
@@ -263,10 +273,20 @@ let state = 'title';   // title | upgrade | wheel | place | play | over | news
 // The box scrolls (user, 2026-12-12): mouse wheel, the scroll bar on the right (drag it or click the track), arrow keys.
 // A line of just ['---', 'TITLE'] is a divider between this update and earlier ones.
 // What goes in it (user, 2026-12-12): new features and bug fixes only, never looks-only (cosmetic) changes.
-const NEWS_ID = '2026-12-13g';
+const NEWS_ID = '2026-12-14b';
 const NEWS = [
-  ['GEM SHOP RESETS', 'When a game ends and you can\'t pay for a continue, your Gem Shop perks reset. Your gems are kept.'],
+  ['EVEN GOALS', 'Goals grow evenly every round, with no jump between levels. From level 5 they grow faster.'],
+  ['POCKET CARDS', 'Pocket + cards no longer double every round. They still grow, but more slowly.'],
+  ['BONANZA', 'Bonanza now starts at $25K to $100K a pocket and grows more slowly. Mega Bonanza adds double.'],
+  ['DEATH MATCH GOALS', 'In the Death Match, beat your last round by a quarter to go on (it was by half).'],
+  ['ONCE PER POCKET', 'Pocket Boost and Double Pocket can each go on a pocket only once.'],
+  ['MULTIPLIER POCKET', 'Only the first 10 chips a round that land in it raise the multiplier.'],
+  ['DEATH MATCH WHEEL', 'Big Board and Multiplier Surge can be won once per run. Clone Storm has one wedge now, not two.'],
+  ['PERK WHEEL LEVELS', 'Level 2 of the Perk Wheel opens at level 3, and level 3 opens at level 6.'],
+  ['RARER POCKET CARDS', 'Pocket +$30,000 and Pocket Boost are now rare (2 stars).'],
+  ['BIGGER NUMBER NAMES', 'Money past decillion now shows in words too, all the way to vigintillion.'],
   ['---', 'EARLIER UPDATES'],
+  ['GEM SHOP RESETS', 'When a game ends and you can\'t pay for a continue, your Gem Shop perks reset. Your gems are kept.'],
   ['FIRST GOAL: $25,000', 'Level 1 round 1 now has a $25,000 goal, up from $10,000.'],
   ['MIDAS PEG: x10', 'A Midas peg now pays $1,000 a hit, and any chip that touches it goes x10 on everything.'],
   ['BIGGER MONEY', 'Every amount is now x10: pockets, goals, bounces, rings and pocket cards. Same game, bigger wins!'],
@@ -422,32 +442,40 @@ let aimX = CX, mx = CX, my = H / 2;
 const keys = {};
 
 // The game is 10 levels of 4 rounds. `level` in the code counts rounds: 1 to 40, then the Death Match.
-// Level 1: $1,000, $5,000, $10,000, $20,000. Each later level starts at 6x the last level's start
-// and goes 1x, 1.25x, 1.5x, 2x of that (user, 2026-12-10: was 4x a level, too easy with clones and Warps)
-// (level 2: $600,000 to $1.2 million ... level 10: $1.01 trillion to $2.02 trillion; all x10 since 2026-12-13).
+// Level 1: $25,000, $50,000, $100,000, $200,000. After that the goal grows by the same step every round, so there is
+// no big jump between levels (user, 2026-12-14; it used to go 1x, 1.25x, 1.5x, 2x inside a level, then 3x into the next):
+// GOAL_UP[0] a round through level 4, then GOAL_UP[1] a round from level 5 on, so the later levels stay a challenge.
+// Rounded to 3 figures.
 // After level 10 comes the Death Match: endless rounds (goals keep going the same way, as levels 11, 12...),
 // a legendary prize wheel after every cleared round, no gems, and 50-gem continues (2026-12-12; there were none before).
 const LEVELS = 10, ROUNDS_PER = 4, LAST_ROUND = LEVELS * ROUNDS_PER;
 const lvlOf = r => Math.ceil(r / ROUNDS_PER), rndOf = r => (r - 1) % ROUNDS_PER + 1;
 const inDeathMatch = r => r > LAST_ROUND;
 const lvlName = r => inDeathMatch(r) ? `DEATH MATCH · ROUND ${r - LAST_ROUND}` : `LEVEL ${lvlOf(r)} · ROUND ${rndOf(r)}`;
-// The goal you actually face: in the Death Match it's the table goal or 1.5x your last round's score,
-// whichever is bigger (rounded up to 3 figures), so a lucky round raises the bar for the next one
+// The goal you actually face: in the Death Match it's the table goal or 1.25x your last round's score
+// (was 1.5x until 2026-12-14: the Death Match ended within a few rounds), whichever is bigger (rounded up to 3 figures),
+// so a lucky round raises the bar for the next one
+const DM_BEAT = 1.25;
 function goalNow(r) {
   const g = goalFor(r);
   if (!inDeathMatch(r) || !lastScore) return g;
-  const want = lastScore * 1.5, mag = Math.pow(10, Math.max(0, Math.floor(Math.log10(want)) - 2));
+  const want = lastScore * DM_BEAT, mag = Math.pow(10, Math.max(0, Math.floor(Math.log10(want)) - 2));
   return Math.max(g, Math.ceil(want / mag) * mag);
 }
+const GOAL_UP = [1.565, 2];   // tuned with the balance bot (build/sim/bot.js), 2026-12-14: most runs now end between level 5 and the Death Match
+const tidy3 = g => { const mag = Math.pow(10, Math.floor(Math.log10(g)) - 2); return Math.round(g / mag) * mag; };
 function goalFor(r) {
-  const lv = lvlOf(r), i = rndOf(r) - 1;
-  if (lv === 1) return [25000, 50000, 100000, 200000][i];   // round 1 was $10,000: too easy with the $100,000 middle pocket (user, 2026-12-13)
-  return 100000 * Math.pow(6, lv - 1) * [1, 1.25, 1.5, 2][i];
+  if (r <= 4) return [25000, 50000, 100000, 200000][r - 1];   // round 1 was $10,000: too easy with the $100,000 middle pocket (user, 2026-12-13)
+  return tidy3(200000 * Math.pow(GOAL_UP[0], Math.min(r, 16) - 4) * Math.pow(GOAL_UP[1], Math.max(0, r - 16)));
 }
+// What Pocket + cards and Bonanzas are sized by: the goal as if it kept growing at the early pace (GOAL_UP[0]) all game.
+// It's the real goal up to level 4; from level 5 the real goals pull ahead, so the upgrades stop keeping up and the
+// later levels get harder (user, 2026-12-14: sizing them by the real goal made faster goals pointless).
+const upgradeBase = r => r <= 4 ? goalFor(r) : tidy3(200000 * Math.pow(GOAL_UP[0], r - 4));
 // Death Match continues (user, 2026-12-12): 50 gems each, or free with a Second Chance from the wheel
 const DM_CONTINUE = 50;
 const continueCost = () => inDeathMatch(level) ? (secondLives > 0 ? 0 : DM_CONTINUE) : 5 * Math.pow(2, continues);
-function makeSlots() { return BASE_VALUES.map(v => ({ base: v, v, boost: 0, bonus: 0, dbl: 0, warp: 0, warpUsed: 0, multP: 0, flash: 0, lit: false, litFlash: 0 })); }
+function makeSlots() { return BASE_VALUES.map(v => ({ base: v, v, boost: 0, bonus: 0, dbl: 0, warp: 0, warpUsed: 0, multP: 0, multUsed: 0, flash: 0, lit: false, litFlash: 0 })); }
 // Pocket lights: a chip landing in a pocket lights it; once all 9 are lit, every pocket pays double for the
 // rest of the round and the lights go out to be lit again (x2, x4, x8...). Back to x1 at the next round.
 let litMult = 1;
@@ -519,7 +547,7 @@ const STARTERS = [
   { id: 'guideFunnel', name: '2 guide walls', title: 'GUIDE WALLS', desc: 'Two walls funnel chips inward' },
   { id: 'cloneFunnel', name: '2 clone walls', title: 'CLONE WALLS', desc: 'Two pink walls clone your chips' },
   { id: 'warpPocket', name: 'a Warp Pocket', title: 'WARP POCKET', desc: '5 chips a round warp, +1 multiplier', icon: 'warpPocket' },
-  { id: 'multPocket', name: 'a Multiplier Pocket', title: 'MULTIPLIER POCKET', desc: 'Each chip there adds +2 multiplier', icon: 'multPocket' },
+  { id: 'multPocket', name: 'a Multiplier Pocket', title: 'MULTIPLIER POCKET', desc: '10 chips a round add +2 multiplier', icon: 'multPocket' },
   { id: 'clonePegs', name: '2 more clone pegs', title: '3 CLONE PEGS', desc: 'Three pink pegs clone your chips', icon: 'clonePegs3' },
   { id: 'midasPeg', name: 'a Midas peg', title: 'MIDAS PEG', desc: '$1,000 a hit, and chips go x10', icon: 'midasPeg' },
   { id: 'bouncyPegs', name: '2 bouncy pegs', title: 'BOUNCY PEGS', desc: 'Fling chips, 5x bounce points', icon: 'bouncyPegs' },
@@ -569,7 +597,7 @@ function startLevel() {
   roundScore = 0; goalHit = false; chipsDropped = 0; roundMult = lvlOf(level) * multBonus;   // the base multiplier is the level number (x5 for each Multiplier Surge)
   stack = Array(chipsPerLevel).fill('normal').concat(specials);
   chipsLeft = stack.length;
-  for (const s of slots) { s.warpUsed = 0; s.lit = false; s.litFlash = 0; }
+  for (const s of slots) { s.warpUsed = 0; s.multUsed = 0; s.lit = false; s.litFlash = 0; }
   litMult = 1; resetTeeth();
   chips = []; popups = [];
   for (const p of pegs) if (p.base === 'normal') p.type = 'normal';
@@ -900,7 +928,8 @@ function land(b) {
     } else sfx.land(s.base);
   }
   lightPocket(s);
-  if (s.multP) {
+  if (s.multP && (s.multUsed || 0) < MULT_CHIPS * s.multP) {   // the first 10 chips a round, per card (user, 2026-12-14; had no limit)
+    s.multUsed = (s.multUsed || 0) + 1;
     roundMult += 2 * s.multP;
     popups.push({ x: cx, y: DIV_TOP - 80, text: `ROUND x${roundMult}`, color: C.gold, size: 36, t: 0 });
     sfx.goal();
@@ -999,7 +1028,11 @@ const sfx = {
 };
 
 // ---------- Upgrade flow ----------
-function offerable(u) { return !(u.id === 'bigMult' && maxMult >= 16); }
+function offerable(u) {
+  if (u.id === 'slotBoost') return slots.some(s => !s.boost);   // once per pocket (user, 2026-12-14)
+  if (u.id === 'doubleSlot') return slots.some(s => !s.dbl);
+  return !(u.id === 'bigMult' && maxMult >= 16);
+}
 const cardWeight = u => RARITY[u.r].weight * (u.r >= 3 ? [1, 1.6, 2.2][perk('lucky')] : 1);   // Lucky Cards (gem shop)
 function weightedPick(pool, n) {
   pool = pool.slice(); const out = [];
@@ -1047,27 +1080,24 @@ function slotEffect(id, s) {
   s.v = slotValue(s);
 }
 let bonanzaWon = 0, bonanzaName = '';
-// Bonanza (user, 2026-12-11): what it adds to every pocket depends on the round you're about to play.
-// Level 1: $100K-$500K, $500K-$1M, $1M-$2M, $2M-$4M (x10 since 2026-12-13); each later level is 4x the one before
-// (the Death Match keeps going as levels 11, 12...). Drawn in 9 even steps. Mega Bonanza pays double.
-const BONANZA_L1 = [[100000, 500000], [500000, 1000000], [1000000, 2000000], [2000000, 4000000]];
-// In the Death Match (user, 2026-12-13: scores reach sextillions, so the fixed amounts were far too small) a Bonanza
-// adds 1% to 4% of the round's goal to every pocket instead, so it grows with the run (Mega Bonanza: 2% to 8%).
-// Never less than the old table amount.
-const DM_BONANZA = [0.01, 0.04];
+// Bonanza (user, 2026-12-14; was a table that started at 4 to 20 times the level 1 goal): every pocket gets 2% to 8%
+// of upgradeBase() for the round you're about to play (the goal up to level 4, slower than the goal after that), never
+// less than $25,000 to $100,000, drawn in 9 even steps. Mega Bonanza pays double. The Death Match uses the same
+// table, not your last score, so a big round no longer makes the next Bonanza bigger.
+const BONANZA_SHARE = [0.02, 0.08];
+// Never less than $25,000 to $100,000 (user, 2026-12-14: 2% to 8% of a $25,000 goal was next to nothing)
+const BONANZA_MIN = [25000, 100000];
 function bonanzaRange(r) {
-  const k = Math.pow(4, lvlOf(r) - 1), [lo, hi] = BONANZA_L1[rndOf(r) - 1];
-  if (!inDeathMatch(r) || state === 'cards') return [lo * k, hi * k];
-  const g = goalNow(r);
-  return [Math.max(lo * k, g * DM_BONANZA[0]), Math.max(hi * k, g * DM_BONANZA[1])];
+  const g = upgradeBase(r);
+  return [Math.max(g * BONANZA_SHARE[0], BONANZA_MIN[0]), Math.max(g * BONANZA_SHARE[1], BONANZA_MIN[1])];
 }
-// Pocket +$3,000 / +$6,000 / +$10,000 double every round (user, 2026-12-11): round 1 pays the printed amount,
-// round 2 twice that, round 3 four times... going by the round you're about to play. All Cards shows round 1.
-const pocketAmt = u => u.bonus * (state === 'cards' ? 1 : Math.pow(2, level - 1));
+// Pocket + cards (user, 2026-12-14; they doubled every round): the printed amount, or their share of the goal table
+// for the round you're about to play once that's bigger. All Cards shows the printed amount.
+const pocketAmt = u => state === 'cards' ? u.bonus : Math.max(u.bonus, tidy3(upgradeBase(level) * u.share));
 const cardName = u => u.bonus ? `Pocket +${money(pocketAmt(u))}` : u.name;
 // a short amount for small labels: $3K, $1.5M, $2.6B, $1.6T...
 function shortMoney(n) {
-  const units = ['', 'K', 'M', 'B', 'T', 'Qa', 'Qi', 'Sx', 'Sp', 'Oc', 'No', 'Dc'];
+  const units = ['', 'K', 'M', 'B', 'T', 'Qa', 'Qi', 'Sx', 'Sp', 'Oc', 'No', 'Dc', 'Ud', 'Dd', 'Td', 'Qad', 'Qid', 'Sxd', 'Spd', 'Ocd', 'Nod', 'Vg'];
   let k = 0; while (n >= 1000 && k < units.length - 1) { n /= 1000; k++; }
   return '$' + (+n.toFixed(n >= 100 ? 0 : n >= 10 ? 1 : 2)) + units[k];
 }
@@ -1157,7 +1187,8 @@ function placeTargets() {
     // any peg, including one already upgraded (it gets swapped), except one of the same kind
     return playPegs.filter(p => !p.removed && p.base !== PEG_TYPE_FOR[placing.id]);
   }
-  return slots.map(s => Object.assign(s, { x: L + (slots.indexOf(s) + 0.5) * SLOT_W, y: (DIV_TOP + FLOOR) / 2 }));
+  return slots.filter(s => !(placing.id === 'slotBoost' && s.boost) && !(placing.id === 'doubleSlot' && s.dbl))   // once per pocket
+    .map(s => Object.assign(s, { x: L + (slots.indexOf(s) + 0.5) * SLOT_W, y: (DIV_TOP + FLOOR) / 2 }));
 }
 function segDist(px, py, h) {
   const dx = h.x2 - h.x1, dy = h.y2 - h.y1;
@@ -1247,7 +1278,7 @@ function pressBtn(id) {
   else if (id === 'newsNext') newsPage = 1;
   else if (id === 'newsBack') newsPage = 0;   // the leaderboard's X and CLOSE go back to where you were, mid-game included
   else if (id === 'spin') { if (time - upgradeAt >= CARD_LOCK && gems >= PERK_COST[0]) openPerkWheel(); }
-  else if (id.startsWith('plvl')) { if (wheel && wheel.perk && !wheel.spinning && wheel.result < 0) { const i = +id.slice(4); if (gems >= PERK_COST[i]) { wheel.lvl = i; wheel.list = perkList(i); } } }
+  else if (id.startsWith('plvl')) { if (wheel && wheel.perk && !wheel.spinning && wheel.result < 0) { const i = +id.slice(4); if (gems >= PERK_COST[i] && perkOpen(i)) { wheel.lvl = i; wheel.list = perkList(i); } } }
   else if (id === 'wheelBack') { state = 'upgrade'; wheel = null; }
   else if (id === 'tutBack') tutPage = Math.max(0, tutPage - 1);
   else if (id === 'tutNext') tutNext();
@@ -1607,7 +1638,7 @@ function drawJackpot() {
 }
 
 // ---------- Death Match prize wheel ----------
-// 9 wedges, wedge i centred at angle rot + i*WSEG from the pointer at the top
+// 8 wedges, wedge i centred at angle rot + i*WSEG from the pointer at the top
 const WSEG = Math.PI * 2 / DM_WHEEL.length;
 // Wedge sizes: on the Perk Wheel the clone and Warp wedges are half as wide, so half as likely
 // (user, 2026-12-10: they came up too often). The Death Match wheel keeps equal wedges.
@@ -1629,7 +1660,7 @@ function openWheel() {
   rearm(); state = 'wheel';
   wheel = { rot: Math.random() * Math.PI * 2, spinning: false, result: -1, lastSeg: 0, first: level === LAST_ROUND + 1,
     // Jackpot Pocket is once per run (its x5 stacked without end): after that its wedge is a second Mega Bonanza
-    list: DM_WHEEL.map(u => u.id === 'jackpotPocket' && taken.jackpotPocket ? upgradeById.megaBonanza : u) };
+    list: DM_WHEEL.map(oncePerRun) };
 }
 function wheelAction() {
   if (!wheel) return;
@@ -1832,7 +1863,7 @@ function drawBanner() {
 // Bonuses, boosts and doubles are already counted in the price, so they get no label.
 function slotTags(s) {
   const tags = [];
-  if (s.multP) tags.push('+' + (2 * s.multP) + ' MULT');
+  if (s.multP) tags.push(`+${2 * s.multP} MULT ${Math.max(0, MULT_CHIPS * s.multP - (s.multUsed || 0))}`);
   if (s.warp) tags.push(`WARP ${Math.max(0, WARPS_PER_LEVEL * s.warp - s.warpUsed)}`);
   if (s.steal) tags.push(`STEALER ${STEAL_SHARE[Math.min(3, s.steal) - 1] * 100}%`);
   return tags;
@@ -2152,8 +2183,10 @@ function drawPlacement() {
     rrect(t.x - SLOT_W / 2 + 4, DIV_TOP + 2, SLOT_W - 8, FLOOR - DIV_TOP - 4, 10);
     ctx.fillStyle = 'rgba(255,197,61,0.25)'; ctx.fill(); ctx.strokeStyle = C.gold; ctx.lineWidth = 3; ctx.stroke();
     const after = { ...t }; slotEffect(placing.id, after);
-    const label = placing.id === 'warpPocket' || placing.id === 'warpPockets3' ? (t.warp ? `WARP ${5 * t.warp} → ${5 * (t.warp + 1)} A ROUND · +${t.warp + 1} EACH` : 'NEW WARP: 5 A ROUND') : placing.id === 'multPocket' ? '+2 MULTIPLIER' : money(t.v) + '  →  ' + money(after.v);
-    text(label, t.x, DIV_TOP - 24, 30, C.gold, 'center', '900', 14);
+    const label = placing.id === 'warpPocket' || placing.id === 'warpPockets3' ? (t.warp ? `WARP ${5 * t.warp} → ${5 * (t.warp + 1)} A ROUND · +${t.warp + 1} EACH` : 'NEW WARP: 5 A ROUND') : placing.id === 'multPocket' ? (t.multP ? `+${2 * t.multP} → +${2 * (t.multP + 1)} MULT · ${MULT_CHIPS * (t.multP + 1)} CHIPS` : `+2 MULT · ${MULT_CHIPS} CHIPS A ROUND`) : money(t.v) + '  →  ' + money(after.v);
+    ctx.font = `900 30px ${FONT}`;
+    const half = ctx.measureText(label).width / 2 + 8;   // kept inside the board over the end pockets
+    text(label, Math.max(L + half, Math.min(R - half, t.x)), DIV_TOP - 24, 30, C.gold, 'center', '900', 14);
   }
 }
 
@@ -2440,7 +2473,7 @@ function drawCard(u, x, y, hov, i) {   // i < 0: no "press N" line (the card lis
 }
 
 // ---------- Death Match wheel ----------
-const WHEEL_COLORS = ['#ff8a3d', '#7a2bd6', C.pink, '#1688c8', '#0f8f86', '#7a2bd6', '#b0206a', '#d9a400', '#3d4fd6'];
+const WHEEL_COLORS = ['#ff8a3d', '#7a2bd6', C.pink, '#1688c8', '#0f8f86', '#b0206a', '#d9a400', '#3d4fd6'];
 function drawWheel() {
   ctx.fillStyle = 'rgba(3,10,18,0.86)'; ctx.fillRect(0, 0, W, H);
   const wx = CX, wy = 585, r = 300, first = wheel.first, pk = wheel.perk, cols = pk ? PERK_LEVEL_COLORS[wheel.lvl] : WHEEL_COLORS;
@@ -2450,8 +2483,8 @@ function drawWheel() {
     fitText(`LEVEL ${wheel.lvl + 1}:  ${sub}${!wheel.spinning && wheel.result < 0 ? '  Pick a level on the right, then spin.' : ''}`, CX, 180, 30, W - 160, '#ffffff', 'center', '600');
   } else {
     text('DEATH MATCH', CX, 100, 96, C.pink, 'center', '900', 34);
-    fitText(first ? `All 10 levels cleared!  Spin for a legendary prize. Each round, beat your last round by half again. No gems here, and a continue costs 50.`
-                  : `${lvlName(level - 1)} cleared with ${money(lastScore)}  ·  next goal ${money(goalNow(level))} (beat your last round by half again)  ·  spin for a prize`,
+    fitText(first ? `All 10 levels cleared!  Spin for a legendary prize. Each round, beat your last round by a quarter. No gems here, and a continue costs 50.`
+                  : `${lvlName(level - 1)} cleared with ${money(lastScore)}  ·  next goal ${money(goalNow(level))} (beat your last round by a quarter)  ·  spin for a prize`,
       CX, 180, 30, W - 160, '#ffffff', 'center', '600');
   }
   // wheel
@@ -2504,7 +2537,7 @@ function drawWheel() {
     text(pk && PERK_COST[wheel.lvl] ? `Click or press Space to spin  (◆ ${PERK_COST[wheel.lvl]} gems)` : 'Click or press Space to spin', CX, 965, 46, C.gold, 'center', '800', 20);
   }
   if (pk) for (let i = 0; i < 3; i++) {   // the three levels, on the right
-    const x = 1290, y = 300 + i * 140, w = 330, h = 120, sel = wheel.lvl === i, open = !wheel.spinning && wheel.result < 0, can = gems >= PERK_COST[i];
+    const x = 1290, y = 300 + i * 140, w = 330, h = 120, sel = wheel.lvl === i, open = !wheel.spinning && wheel.result < 0, can = gems >= PERK_COST[i] && perkOpen(i);
     if (!open && !sel) ctx.globalAlpha = 0.35;
     rrect(x, y, w, h, 20); ctx.fillStyle = sel ? '#3a2f10' : '#0c3442'; ctx.fill();
     ctx.lineWidth = sel ? 5 : 3; ctx.strokeStyle = sel ? C.gold : can ? C.teal : 'rgba(255,255,255,0.2)';
@@ -2512,7 +2545,7 @@ function drawWheel() {
     text(`LEVEL ${i + 1}${!LITE && open ? `  (press ${i + 1})` : ''}`, x + w / 2, y + 30, 28, sel ? C.gold : '#ffffff', 'center', '900');
     if (PERK_COST[i]) { drawGemIcon(x + w / 2 - 34, y + 66, 15); text(String(PERK_COST[i]), x + w / 2 - 12, y + 66, 30, can ? '#ffffff' : 'rgba(255,255,255,0.4)', 'left', '900'); }
     else text('FREE', x + w / 2, y + 66, 30, C.teal, 'center', '900');
-    text(PERK_LEVEL_INFO[i], x + w / 2, y + 98, 19, 'rgba(255,255,255,0.7)', 'center', '700');
+    text(perkOpen(i) ? PERK_LEVEL_INFO[i] : `Opens at level ${PERK_OPENS[i]}`, x + w / 2, y + 98, 19, perkOpen(i) ? 'rgba(255,255,255,0.7)' : C.pink, 'center', '700');
     ctx.globalAlpha = 1;
     if (open && can) btns.push({ id: 'plvl' + i, x, y, w, h });
   }
@@ -2830,7 +2863,7 @@ const TUT = [
       'After each round you clear, pick 1 of 3 upgrade cards. Some you place on the board yourself.',
       'More stars means rarer and stronger. Don\'t like the three? Take a free NEW CARDS. ALL CARDS on the title screen shows them all.',
       'Or spin the Perk Wheel for gems instead: level 1 costs 25 gems and has good prizes.',
-      'Level 2 (50 gems) has bigger prizes. Level 3 (75 gems) has legendary prizes and the Jackpot Slots, once per run (a head start on the next goal; three JACKPOTs meet the whole goal).'],
+      'Level 2 (50 gems, opens at level 3) has bigger prizes. Level 3 (75 gems, opens at level 6) has legendary prizes and the Jackpot Slots, once per run (a head start on the next goal; three JACKPOTs meet the whole goal).'],
     art(x, y) {
       [1, 3, 5].forEach((r, i) => {
         const cx = x - 360 + i * 175, rar = RARITY[r];
