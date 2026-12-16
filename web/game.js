@@ -84,6 +84,8 @@ function money(n) {
   if (Math.abs(v) >= 1000 && k + 1 < BIG_NAMES.length) return money(Math.sign(n) * Math.pow(10, 9 + 3 * k));   // 999.999 rounds up
   return `$${v} ${BIG_NAMES[k]}`;
 }
+// A multiplier, in words once it is big (user, 2026-12-15: 'pockets x17179869184' ran out of its box): x512, x1,024, x17.18 billion
+const times = n => 'x' + (Math.abs(n) < 1e6 ? (Math.round(n * 10) / 10).toLocaleString() : money(n).slice(1));
 
 // Pegs
 const pegs = [];
@@ -121,7 +123,7 @@ function lightTooth(t) {
   if (!o.lit) return;
   rowMult[t.row] *= 2; t.lit = o.lit = false;
   for (const p of playPegs) if (p.row === t.row) p.flash = 1;
-  popups.push({ x: CX, y: t.y - 28, text: `ROW x${rowMult[t.row]}`, color: rowCol(rowMult[t.row]), size: 40, t: 0 });
+  popups.push({ x: CX, y: t.y - 28, text: `ROW ${times(rowMult[t.row])}`, color: rowCol(rowMult[t.row]), size: 40, t: 0 });
   sfx.goal();
 }
 function toothCollide(b, t) {
@@ -276,8 +278,10 @@ let state = 'title';   // title | upgrade | wheel | place | play | over | news
 // 'YYYY-MM-DD' + letter form. If the player has no saved id (PegDrop.exe --show-updates), only the newest update shows.
 // The box scrolls (user, 2026-12-12): mouse wheel, the scroll bar on the right (drag it or click the track), arrow keys.
 // What goes in it (user, 2026-12-12): new features and bug fixes only, never looks-only (cosmetic) changes.
-const NEWS_ID = '2026-12-15b';
+const NEWS_ID = '2026-12-15c';
 const NEWS_ALL = [
+  ['UPGRADES LIST FIXED', 'With lots of pieces on the board, On the Board no longer covers your Upgrades list.', '2026-12-15c'],
+  ['BIG MULTIPLIERS IN WORDS', 'Huge multipliers now read like x17.18 billion and stay inside their box.', '2026-12-15c'],
   ['ONLY WHAT\'S NEW', 'This box now shows only what changed since you last played, not every update ever.', '2026-12-15b'],
   ['POCKET PICKING FIXED', 'With Pocket Boost or Double Pocket, you can click every pocket that can still take it again.', '2026-12-15'],
   ['EVEN GOALS', 'Goals grow evenly every round, with no jump between levels. From level 5 they grow faster.', '2026-12-14b'],
@@ -495,7 +499,7 @@ function lightPocket(s) {
   if (!slots.every(o => o.lit)) return;
   litMult *= 2;
   for (const o of slots) { o.lit = false; o.flash = 1; }
-  banner = { text: 'ALL POCKETS LIT!', sub: `Every pocket pays x${litMult} for the rest of this round`, t: 0, color: C.gold };
+  banner = { text: 'ALL POCKETS LIT!', sub: `Every pocket pays ${times(litMult)} for the rest of this round`, t: 0, color: C.gold };
   confetti(); sfx.big();
 }
 // What a pocket pays once its upgrades are counted
@@ -612,7 +616,7 @@ function startLevel() {
   for (const p of pegs) if (p.base === 'normal') p.type = 'normal';
   rearm();
   state = 'play';
-  banner = { text: lvlName(level), sub: `Goal: ${money(goal)}  ·  points x${roundMult}`, t: 0, color: inDeathMatch(level) ? C.pink : C.teal };
+  banner = { text: lvlName(level), sub: `Goal: ${money(goal)}  ·  points ${times(roundMult)}`, t: 0, color: inDeathMatch(level) ? C.pink : C.teal };
   if (headStart) {   // from the Jackpot Slots: counts toward this round's goal and the run total, like any points
     roundScore += headStart.amt; total += headStart.amt;
     if (roundScore >= goal) goalHit = true;
@@ -909,7 +913,7 @@ function land(b) {
     b.x = L + BR + Math.random() * (R - L - 2 * BR); b.y = DROP_Y; b.vx = (Math.random() - 0.5) * 60; b.vy = 0;
     b.lane = -1; b.trail = []; b.still = 0; b.chkY = b.y;
     burst(b.x, b.y, C.violet, 20, 300);
-    popups.push({ x: cx, y: DIV_TOP - 30, text: `WARP${s.warp > 1 ? ' +' + s.warp : '!'}  ROUND x${roundMult}`, color: C.violet, size: 38, t: 0 });
+    popups.push({ x: cx, y: DIV_TOP - 30, text: `WARP${s.warp > 1 ? ' +' + s.warp : '!'}  ROUND ${times(roundMult)}`, color: C.violet, size: 38, t: 0 });
     sfx.warp();
     return;
   }
@@ -940,7 +944,7 @@ function land(b) {
   if (s.multP && (s.multUsed || 0) < MULT_CHIPS * s.multP) {   // the first 10 chips a round, per card (user, 2026-12-14; had no limit)
     s.multUsed = (s.multUsed || 0) + 1;
     roundMult += 2 * s.multP;
-    popups.push({ x: cx, y: DIV_TOP - 80, text: `ROUND x${roundMult}`, color: C.gold, size: 36, t: 0 });
+    popups.push({ x: cx, y: DIV_TOP - 80, text: `ROUND ${times(roundMult)}`, color: C.gold, size: 36, t: 0 });
     sfx.goal();
   }
 }
@@ -2230,7 +2234,8 @@ function drawFx() {
 }
 
 // ---------- HUD ----------
-const TX = 180, TUBE_T = 110, TUBE_B = 512, TUBE_SHOW = 8;   // a bit shorter so the Upgrades box fits on the left (user, 2026-12-13)
+const TX = 180, TUBE_T = 110, TUBE_B = 416, TUBE_SHOW = 6;   // shorter so Upgrades and On the Board both fit on the left (user, 2026-12-13; 6 chips since 2026-12-15)
+const CHIPS_Y = TUBE_B + 12;   // the CHIPS count box under the tube
 function drawLeft() {
   ctx.strokeStyle = 'rgba(180,240,255,0.25)'; ctx.lineWidth = 26; ctx.lineCap = 'round';
   ctx.beginPath(); ctx.moveTo(TX, TUBE_T + 10); ctx.quadraticCurveTo(TX, 40, CAB.l - 30, 40); ctx.stroke();
@@ -2246,16 +2251,16 @@ function drawLeft() {
     drawChip(TX, y, kindColor(kind, chipNo + j), kindLabel(kind), 1, j * 0.7, 20, kind === 'golden');
   });
   ctx.fillStyle = 'rgba(255,255,255,0.18)'; ctx.fillRect(TX - 24, TUBE_T + 30, 8, TUBE_B - TUBE_T - 60);
-  box(90, 524, 180, 92, null);
-  text(freePlay ? '∞' : String(n), 180, 560, 48, '#ffffff', 'center', '900', 14);
-  text(n > TUBE_SHOW ? `CHIPS (${n - TUBE_SHOW} more)` : 'CHIPS', 180, 600, n > TUBE_SHOW ? 17 : 22, C.teal, 'center', '800');
-  const rows = keyRows();
-  drawUpgradeList(1052 - (60 + rows.length * 30) - 14);
-  drawKey(rows);
+  box(90, CHIPS_Y, 180, 92, null);
+  text(freePlay ? '∞' : String(n), 180, CHIPS_Y + 36, 48, '#ffffff', 'center', '900', 14);
+  text(n > TUBE_SHOW ? `CHIPS (${n - TUBE_SHOW} more)` : 'CHIPS', 180, CHIPS_Y + 76, n > TUBE_SHOW ? 17 : 22, C.teal, 'center', '800');
+  const rows = keyRows(), rh = keyRowH(rows);
+  drawUpgradeList(1052 - (60 + rows.length * rh) - 14);
+  drawKey(rows, rh);
 }
 // The upgrades taken this run (moved from the right panel to the left, user 2026-12-13)
 function drawUpgradeList(bottom) {   // a small box (user, 2026-12-13): last pick + up to 4, shrinks if On the Board is tall
-  const x = 30, w = 270, top = 630, h = Math.max(110, Math.min(190, bottom - top));
+  const x = 30, w = 270, top = UPG_TOP, h = bottom - top;   // fills the room down to On the Board (keyRowH keeps at least UPG_MIN)
   box(x, top, w, h, 'UPGRADES', C.pink);
   const list = Object.entries(taken);
   if (!list.length) text('none yet', x + w / 2, top + 92, 22, 'rgba(255,255,255,0.45)', 'center', '600');
@@ -2287,14 +2292,18 @@ function keyRows() {
   if (hasW('guide')) rows.push(['w:guide', 'guides chips']);
   return rows;
 }
-function drawKey(rows) {
-  const h = 60 + rows.length * 30;
+// Room for both boxes (user, 2026-12-15: with every kind of piece on the board, On the Board covered Upgrades):
+// the chip tube is shorter (6 chips), and a key that still doesn't fit gets tighter rows so Upgrades keeps at least UPG_MIN (title, last pick and one line).
+const UPG_TOP = CHIPS_Y + 106, UPG_MIN = 130;
+const keyRowH = rows => Math.min(30, Math.floor((1052 - 14 - UPG_TOP - UPG_MIN - 60) / Math.max(1, rows.length)));
+function drawKey(rows, rh = 30) {
+  const h = 60 + rows.length * rh;
   box(30, 1052 - h, 270, h, 'ON THE BOARD', C.gold);
   rows.forEach(([k, label], i) => {
-    const y = 1052 - h + 64 + i * 30;
+    const y = 1052 - h + 64 + i * rh;
     if (k.startsWith('w:')) drawStick(demoStick(70, y, -0.5, k.slice(2), 20));
     else drawPeg({ x: 70, y, r: PR, type: k, base: k, flash: 0, used: false });
-    text(label, 105, y, 21, 'rgba(255,255,255,0.85)', 'left', '600');
+    text(label, 105, y, rh < 28 ? 19 : 21, 'rgba(255,255,255,0.85)', 'left', '600');
   });
 }
 
@@ -2318,9 +2327,9 @@ function drawRight() {
 
   box(x, 460, w, 150, 'ROUND MULTIPLIER', C.gold);
   const rm = state === 'play' ? roundMult : lvlOf(lv) * multBonus;
-  text('x' + rm, x + w / 2, 532, 58, rm > 1 ? C.gold : '#ffffff', 'center', '900', rm > 1 ? 20 : 0);
+  fitText(times(rm), x + w / 2, 532, 58, w - 30, rm > 1 ? C.gold : '#ffffff', 'center', '900', rm > 1 ? 20 : 0);
   const live = liveChips(), cm = live.length ? Math.max(...live.map(c => Math.round(c.mult * goldX(c) * c.charge * 10) / 10)) : 1;
-  text(litMult > 1 && state === 'play' ? `chip x${cm}  ·  pockets x${litMult}` : `chip x${cm}`, x + w / 2, 584, 20, cm > 1 || (litMult > 1 && state === 'play') ? C.gold : 'rgba(255,255,255,0.55)', 'center', '700');
+  fitText(litMult > 1 && state === 'play' ? `chip ${times(cm)}  ·  pockets ${times(litMult)}` : `chip ${times(cm)}`, x + w / 2, 584, 20, w - 24, cm > 1 || (litMult > 1 && state === 'play') ? C.gold : 'rgba(255,255,255,0.55)', 'center', '700');
 
   box(x, 630, w, 130, 'RUN TOTAL', C.teal);
   fitText(money(total), x + w / 2, 692, 40, w - 30, '#ffffff', 'center', '900');
