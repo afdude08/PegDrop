@@ -269,60 +269,68 @@ const stealAmt = s => Math.round(goal * STEAL_SHARE[Math.min(3, s.steal) - 1] * 
 let state = 'title';   // title | upgrade | wheel | place | play | over | news
 
 // Game update box (user, 2026-12-12): shown once, the first time a returning player opens this version.
-// Brand-new players (no How to Play seen yet) skip it. For the next update: new NEWS_ID and new NEWS lines.
+// Brand-new players (no How to Play seen yet) skip it. For the next update: new NEWS_ID and new NEWS lines at the top,
+// each tagged with that NEWS_ID.
+// Only what's new to this player (user, 2026-12-15): the box shows just the lines from updates after the last one
+// they saw (pegdrop.news), never the whole history. No 'earlier updates' part. Ids compare as text, so keep the
+// 'YYYY-MM-DD' + letter form. If the player has no saved id (PegDrop.exe --show-updates), only the newest update shows.
 // The box scrolls (user, 2026-12-12): mouse wheel, the scroll bar on the right (drag it or click the track), arrow keys.
-// A line of just ['---', 'TITLE'] is a divider between this update and earlier ones.
 // What goes in it (user, 2026-12-12): new features and bug fixes only, never looks-only (cosmetic) changes.
-const NEWS_ID = '2026-12-15';
-const NEWS = [
-  ['POCKET PICKING FIXED', 'With Pocket Boost or Double Pocket, you can click every pocket that can still take it again.'],
-  ['---', 'EARLIER UPDATES'],
-  ['EVEN GOALS', 'Goals grow evenly every round, with no jump between levels. From level 5 they grow faster.'],
-  ['POCKET CARDS', 'Pocket + cards no longer double every round. They still grow, but more slowly.'],
-  ['BONANZA', 'Bonanza now starts at $25K to $100K a pocket and grows more slowly. Mega Bonanza adds double.'],
-  ['DEATH MATCH GOALS', 'In the Death Match, beat your last round by a quarter to go on (it was by half).'],
-  ['ONCE PER POCKET', 'Pocket Boost and Double Pocket can each go on a pocket only once.'],
-  ['MULTIPLIER POCKET', 'Only the first 10 chips a round that land in it raise the multiplier.'],
-  ['DEATH MATCH WHEEL', 'Big Board and Multiplier Surge can be won once per run. Clone Storm has one wedge now, not two.'],
-  ['PERK WHEEL LEVELS', 'Level 2 of the Perk Wheel opens at level 3, and level 3 opens at level 6.'],
-  ['RARER POCKET CARDS', 'Pocket +$30,000 and Pocket Boost are now rare (2 stars).'],
-  ['BIGGER NUMBER NAMES', 'Money past decillion now shows in words too, all the way to vigintillion.'],
-  ['GEM SHOP RESETS', 'When a game ends and you can\'t pay for a continue, your Gem Shop perks reset. Your gems are kept.'],
-  ['FIRST GOAL: $25,000', 'Level 1 round 1 now has a $25,000 goal, up from $10,000.'],
-  ['MIDAS PEG: x10', 'A Midas peg now pays $1,000 a hit, and any chip that touches it goes x10 on everything.'],
-  ['BIGGER MONEY', 'Every amount is now x10: pockets, goals, bounces, rings and pocket cards. Same game, bigger wins!'],
-  ['RANDOM STARTING BONUS', 'Every run starts with one surprise, like clone walls or a Warp Pocket. A new card under Run Total shows it.'],
-  ['CLONE WALLS FIXED', 'Clone walls now clone a chip every time one lands on them, even with lots of chips falling.'],
-  ['SOUND KEY IS NOW S', 'Press S to turn the sound on or off.'],
-  ['BIGGER DEATH MATCH BONANZAS', 'In the Death Match, Bonanza and Mega Bonanza now grow with each round\'s goal.'],
-  ['BIG BOARD FIXED', 'Big Board in the Death Match now makes every pocket pay x10, bonuses and all.'],
-  ['GEM REFILL: +250 GEMS', 'Gem Refill in the Death Match now adds 250 gems to whatever you have left.'],
-  ['GOLD RUSH: 3 GOLD PEGS', 'Gold Rush now adds three gold pegs, like its picture shows, instead of two.'],
-  ['3 WARP POCKETS', 'A new prize on level 3 of the Perk Wheel, in place of Golden Stack: place three Warp Pockets at once.'],
-  ['JACKPOT SLOTS', 'The Jackpot Drop is now a Vegas slot machine. Pull the lever for a head start on your next goal.'],
-  ['THREE JACKPOTS', 'Three JACKPOTs meet your next goal before your first chip. You get one pull per run.'],
-  ['CLICK ON THE BOARD', 'Clicking outside the board no longer drops a chip. Space still drops one from anywhere.'],
-  ['GEMS OPEN THE SHOP', 'Click your gems at the top right to open the Gem Shop any time, even in the middle of a game.'],
-  ['LEADERBOARD ANY TIME', 'Press L or click the Leaderboard button, even in the middle of a game. The game waits while it is open.'],
-  ['NEW DEATH MATCH PRIZES', 'Big Board x10 (every pocket pays x10), Second Chance (a free continue) and Gem Refill (250 more gems).'],
-  ['DEATH MATCH RULES', 'You can now continue in the Death Match for 50 gems. Death Match rounds no longer pay gems.'],
-  ['PRIZES TAKEN OUT', 'Gold Fever is gone. Golden Stack is only on the Perk Wheel now.'],
-  ['POINT STEALER REMOVED', 'The red Point Stealer is off the Perk Wheel. Bought the Stealer Shield? You got your 30 gems back.'],
-  ['NO MORE STUCK CHIPS', 'The side walls\' teeth are smaller, so chips no longer get stuck next to a wall on the edge.'],
+const NEWS_ID = '2026-12-15b';
+const NEWS_ALL = [
+  ['ONLY WHAT\'S NEW', 'This box now shows only what changed since you last played, not every update ever.', '2026-12-15b'],
+  ['POCKET PICKING FIXED', 'With Pocket Boost or Double Pocket, you can click every pocket that can still take it again.', '2026-12-15'],
+  ['EVEN GOALS', 'Goals grow evenly every round, with no jump between levels. From level 5 they grow faster.', '2026-12-14b'],
+  ['POCKET CARDS', 'Pocket + cards no longer double every round. They still grow, but more slowly.', '2026-12-14b'],
+  ['BONANZA', 'Bonanza now starts at $25K to $100K a pocket and grows more slowly. Mega Bonanza adds double.', '2026-12-14b'],
+  ['DEATH MATCH GOALS', 'In the Death Match, beat your last round by a quarter to go on (it was by half).', '2026-12-14b'],
+  ['ONCE PER POCKET', 'Pocket Boost and Double Pocket can each go on a pocket only once.', '2026-12-14b'],
+  ['MULTIPLIER POCKET', 'Only the first 10 chips a round that land in it raise the multiplier.', '2026-12-14b'],
+  ['DEATH MATCH WHEEL', 'Big Board and Multiplier Surge can be won once per run. Clone Storm has one wedge now, not two.', '2026-12-14b'],
+  ['PERK WHEEL LEVELS', 'Level 2 of the Perk Wheel opens at level 3, and level 3 opens at level 6.', '2026-12-14b'],
+  ['RARER POCKET CARDS', 'Pocket +$30,000 and Pocket Boost are now rare (2 stars).', '2026-12-14b'],
+  ['BIGGER NUMBER NAMES', 'Money past decillion now shows in words too, all the way to vigintillion.', '2026-12-14b'],
+  ['GEM SHOP RESETS', 'When a game ends and you can\'t pay for a continue, your Gem Shop perks reset. Your gems are kept.', '2026-12-13g'],
+  ['FIRST GOAL: $25,000', 'Level 1 round 1 now has a $25,000 goal, up from $10,000.', '2026-12-13f'],
+  ['MIDAS PEG: x10', 'A Midas peg now pays $1,000 a hit, and any chip that touches it goes x10 on everything.', '2026-12-13f'],
+  ['BIGGER MONEY', 'Every amount is now x10: pockets, goals, bounces, rings and pocket cards. Same game, bigger wins!', '2026-12-13d'],
+  ['RANDOM STARTING BONUS', 'Every run starts with one surprise, like clone walls or a Warp Pocket. A new card under Run Total shows it.', '2026-12-13c'],
+  ['CLONE WALLS FIXED', 'Clone walls now clone a chip every time one lands on them, even with lots of chips falling.', '2026-12-13c'],
+  ['SOUND KEY IS NOW S', 'Press S to turn the sound on or off.', '2026-12-13c'],
+  ['BIGGER DEATH MATCH BONANZAS', 'In the Death Match, Bonanza and Mega Bonanza now grow with each round\'s goal.', '2026-12-13a'],
+  ['BIG BOARD FIXED', 'Big Board in the Death Match now makes every pocket pay x10, bonuses and all.', '2026-12-12e'],
+  ['GEM REFILL: +250 GEMS', 'Gem Refill in the Death Match now adds 250 gems to whatever you have left.', '2026-12-12d'],
+  ['GOLD RUSH: 3 GOLD PEGS', 'Gold Rush now adds three gold pegs, like its picture shows, instead of two.', '2026-12-12d'],
+  ['3 WARP POCKETS', 'A new prize on level 3 of the Perk Wheel, in place of Golden Stack: place three Warp Pockets at once.', '2026-12-12c'],
+  ['JACKPOT SLOTS', 'The Jackpot Drop is now a Vegas slot machine. Pull the lever for a head start on your next goal.', '2026-12-12b'],
+  ['THREE JACKPOTS', 'Three JACKPOTs meet your next goal before your first chip. You get one pull per run.', '2026-12-12b'],
+  ['CLICK ON THE BOARD', 'Clicking outside the board no longer drops a chip. Space still drops one from anywhere.', '2026-12-12b'],
+  ['GEMS OPEN THE SHOP', 'Click your gems at the top right to open the Gem Shop any time, even in the middle of a game.', '2026-12-12b'],
+  ['LEADERBOARD ANY TIME', 'Press L or click the Leaderboard button, even in the middle of a game. The game waits while it is open.', '2026-12-12'],
+  ['NEW DEATH MATCH PRIZES', 'Big Board x10 (every pocket pays x10), Second Chance (a free continue) and Gem Refill (250 more gems).', '2026-12-12'],
+  ['DEATH MATCH RULES', 'You can now continue in the Death Match for 50 gems. Death Match rounds no longer pay gems.', '2026-12-12'],
+  ['PRIZES TAKEN OUT', 'Gold Fever is gone. Golden Stack is only on the Perk Wheel now.', '2026-12-12'],
+  ['POINT STEALER REMOVED', 'The red Point Stealer is off the Perk Wheel. Bought the Stealer Shield? You got your 30 gems back.', '2026-12-12'],
+  ['NO MORE STUCK CHIPS', 'The side walls\' teeth are smaller, so chips no longer get stuck next to a wall on the edge.', '2026-12-12'],
 ];
-if (localStorage.getItem('pegdrop.news') !== NEWS_ID) {
-  if (localStorage.getItem('pegdrop.tutSeen')) state = 'news';
+const newsSeen = localStorage.getItem('pegdrop.news') || '';
+const isNewToPlayer = id => newsSeen ? id > newsSeen : id === NEWS_ID;
+const NEWS = NEWS_ALL.filter(n => isNewToPlayer(n[2]));
+if (newsSeen !== NEWS_ID) {
+  if (localStorage.getItem('pegdrop.tutSeen') && NEWS.length) state = 'news';
   else localStorage.setItem('pegdrop.news', NEWS_ID);
 }
 // Page 2 of the box (user, 2026-12-12): the newest cards, as they look on the All Cards screen. NEXT on page 1
-// leads here, CLOSE here ends it. isNew: this update's card (it gets a NEW badge); the rest came in earlier updates.
-const NEWS_CARDS = [{ id: 'warpPockets3', isNew: true }, { id: 'jackpotDrop' }, { id: 'bigBoard' }, { id: 'secondLife' }, { id: 'gemRefill' }];
+// leads here, CLOSE here ends it. Each card is tagged with the update it came in; only the ones new to this
+// player show, each with a NEW badge. No new cards: no page 2, and page 1 has CLOSE.
+const NEWS_CARDS = [{ id: 'warpPockets3', upd: '2026-12-12c' }, { id: 'jackpotDrop', upd: '2026-12-12b' }, { id: 'bigBoard', upd: '2026-12-12' },
+  { id: 'secondLife', upd: '2026-12-12' }, { id: 'gemRefill', upd: '2026-12-12' }].filter(c => isNewToPlayer(c.upd)).map(c => ({ id: c.id, isNew: true }));
 let newsPage = 0;
 function newsAdvance() { if (newsPage === 0 && NEWS_CARDS.length) newsPage = 1; else closeNews(); }
 function closeNews() { localStorage.setItem('pegdrop.news', NEWS_ID); state = 'title'; newsPage = 0; }
-const NEWS_BOX = { bw: 1300, bh: 900, by: 80, top: 200, bottom: 790, row: 92, divRow: 70 };   // top/bottom: the scrolling part, from the box's top
+const NEWS_BOX = { bw: 1300, bh: 900, by: 80, top: 200, bottom: 790, row: 92 };   // top/bottom: the scrolling part, from the box's top
 let newsScroll = 0, newsDrag = null;
-const newsHeight = () => NEWS.reduce((h, [a]) => h + (a === '---' ? NEWS_BOX.divRow : NEWS_BOX.row), 0) + 10;
+const newsHeight = () => NEWS.length * NEWS_BOX.row + 10;
 const newsMax = () => Math.max(0, newsHeight() - (NEWS_BOX.bottom - NEWS_BOX.top));
 function newsScrollBy(d) { newsScroll = Math.max(0, Math.min(newsMax(), newsScroll + d)); }
 function newsBar() {   // the scroll bar's track and thumb, in screen units
@@ -2717,11 +2725,6 @@ function drawNews() {
   ctx.save(); ctx.beginPath(); ctx.rect(bx + 20, top, bw - 40, bot - top); ctx.clip();
   let y = top + 30 - newsScroll;
   for (const [head, line] of NEWS) {
-    if (head === '---') {   // divider: earlier updates below
-      ctx.fillStyle = 'rgba(255,197,61,0.35)'; ctx.fillRect(bx + 80, y + 4, bw - 220, 2);
-      text(line, CX - 30, y + 4, 22, C.gold, 'center', '900');
-      y += NEWS_BOX.divRow; continue;
-    }
     ctx.beginPath(); ctx.arc(bx + 80, y + 14, 10, 0, Math.PI * 2); ctx.fillStyle = C.teal; ctx.fill();
     text(head, bx + 110, y, 30, C.teal, 'left', '900');
     fitText(line, bx + 110, y + 40, 26, bw - 200, '#ffffff', 'left', '600');
