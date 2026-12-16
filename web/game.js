@@ -273,8 +273,10 @@ let state = 'title';   // title | upgrade | wheel | place | play | over | news
 // The box scrolls (user, 2026-12-12): mouse wheel, the scroll bar on the right (drag it or click the track), arrow keys.
 // A line of just ['---', 'TITLE'] is a divider between this update and earlier ones.
 // What goes in it (user, 2026-12-12): new features and bug fixes only, never looks-only (cosmetic) changes.
-const NEWS_ID = '2026-12-14b';
+const NEWS_ID = '2026-12-15';
 const NEWS = [
+  ['POCKET PICKING FIXED', 'With Pocket Boost or Double Pocket, you can click every pocket that can still take it again.'],
+  ['---', 'EARLIER UPDATES'],
   ['EVEN GOALS', 'Goals grow evenly every round, with no jump between levels. From level 5 they grow faster.'],
   ['POCKET CARDS', 'Pocket + cards no longer double every round. They still grow, but more slowly.'],
   ['BONANZA', 'Bonanza now starts at $25K to $100K a pocket and grows more slowly. Mega Bonanza adds double.'],
@@ -285,7 +287,6 @@ const NEWS = [
   ['PERK WHEEL LEVELS', 'Level 2 of the Perk Wheel opens at level 3, and level 3 opens at level 6.'],
   ['RARER POCKET CARDS', 'Pocket +$30,000 and Pocket Boost are now rare (2 stars).'],
   ['BIGGER NUMBER NAMES', 'Money past decillion now shows in words too, all the way to vigintillion.'],
-  ['---', 'EARLIER UPDATES'],
   ['GEM SHOP RESETS', 'When a game ends and you can\'t pay for a continue, your Gem Shop perks reset. Your gems are kept.'],
   ['FIRST GOAL: $25,000', 'Level 1 round 1 now has a $25,000 goal, up from $10,000.'],
   ['MIDAS PEG: x10', 'A Midas peg now pays $1,000 a hit, and any chip that touches it goes x10 on everything.'],
@@ -1205,7 +1206,8 @@ function findTarget() {
   if (placing && placing.place === 'slot') {   // anywhere in a pocket's column, its money label included
     if (my < DIV_TOP - 20 || my > FLOOR3D + 10) return null;
     const i = Math.floor((mx - L) / SLOT_W);
-    return i >= 0 && i < NSLOT ? placeTargets()[i] : null;
+    const s = i >= 0 && i < NSLOT ? slots[i] : null;   // the pocket under the mouse, if it can still take this upgrade
+    return s && placeTargets().includes(s) ? s : null;
   }
   let bestT = null, bd = 30;
   for (const t of placeTargets()) { const d = Math.hypot(t.x - mx, t.y - my); if (d < bd) { bd = d; bestT = t; } }
