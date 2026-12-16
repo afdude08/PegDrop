@@ -14,6 +14,19 @@ const LITE = matchMedia('(pointer: coarse)').matches;
 if (LITE) Object.defineProperty(mainCtx, 'shadowBlur', { get: () => 0, set: () => {} });
 const portrait = () => LITE && innerHeight > innerWidth;   // an upright phone: ask to turn it sideways
 
+// Layout modes (user, 2026-12-15, step 1 on the 'layouts' branch): Mobile, Desktop and Console, like the user's
+// other game. Picked on the "How are you playing?" screen at first launch, kept on the device (pegdrop.layout),
+// changed any time from MENU (title and game over screens, or Start on a controller). Same game and saves in all
+// three. Console: bigger small text, controller hints. Mobile still draws like Desktop until step 2.
+const LAYOUTS = ['mobile', 'desktop', 'console'];
+let layout = localStorage.getItem('pegdrop.layout');
+if (!LAYOUTS.includes(layout)) layout = '';
+if (layout) document.documentElement.dataset.layout = layout;
+let layoutThen = 'title', layoutFirst = false;
+let pad = false, padActive = false;   // a controller is connected / is the one being used (see Game controller)
+const isConsole = () => layout === 'console';
+function setLayout(m) { layout = m; localStorage.setItem('pegdrop.layout', m); document.documentElement.dataset.layout = m; }
+
 function resize() {
   dpr = window.devicePixelRatio || 1;
   if (LITE) dpr = Math.min(dpr, 2, Math.sqrt(W * H / (innerWidth * innerHeight)));
@@ -324,6 +337,7 @@ if (newsSeen !== NEWS_ID) {
   if (localStorage.getItem('pegdrop.tutSeen') && NEWS.length) state = 'news';
   else localStorage.setItem('pegdrop.news', NEWS_ID);
 }
+if (!layout) { layoutThen = state; layoutFirst = true; state = 'layout'; }   // first launch: pick a layout first
 // Page 2 of the box (user, 2026-12-12): the newest cards, as they look on the All Cards screen. NEXT on page 1
 // leads here, CLOSE here ends it. Each card is tagged with the update it came in; only the ones new to this
 // player show, each with a NEW badge. No new cards: no page 2, and page 1 has CLOSE.
@@ -421,7 +435,9 @@ for (const ev of ['keydown', 'keyup']) nameBox.addEventListener(ev, e => {   // 
   else if (e.key === 'Escape') { nameBox.blur(); state = 'title'; }
 });
 function confirmName() {
-  if (state !== 'name' || !playerName) return;
+  if (state !== 'name') return;
+  if (!playerName && pad) { playerName = 'Player'; localStorage.setItem('pegdrop.name', playerName); }   // a controller has no keyboard
+  if (!playerName) return;
   nameBox.blur();
   if (localStorage.getItem('pegdrop.tutSeen')) newRun(); else openTut('play');
 }
@@ -442,8 +458,8 @@ function drawNameScreen() {
   text("WHO'S PLAYING?", CX, 300, 90, C.gold, 'center', '900', 30);
   text('Type your name. It goes on the leaderboard when the game ends.', CX, 400, 30, 'rgba(255,255,255,0.75)', 'center', '600');
   button('nameBack', 'BACK', CX - 320, 600, 300, 72, C.teal, true, 30);
-  button('nameGo', 'START  →', CX + 20, 600, 300, 72, C.gold, !!playerName, 32);
-  if (!LITE) text(playerName ? 'press Enter to start' : 'type a name to start', CX, 720, 24, 'rgba(255,255,255,0.5)', 'center', '600');
+  button('nameGo', 'START  →', CX + 20, 600, 300, 72, C.gold, !!playerName || pad, 32);
+  if (keyHints()) text(playerName ? 'press Enter to start' : 'type a name to start', CX, 720, 24, 'rgba(255,255,255,0.5)', 'center', '600');
 }
 
 // How to play (user, 2026-12-10): shown before the very first game, and from the title screen
@@ -582,7 +598,7 @@ function openPerkWheel() {
 function startGame() { state = 'name'; }   // name first, then the game (or the tutorial the very first time)
 function openTut(then) { tutThen = then; tutPage = 0; state = 'tut'; localStorage.setItem('pegdrop.tutSeen', '1'); }
 function tutNext() { if (tutPage < TUT.length - 1) tutPage++; else tutDone(); }
-function tutDone() { if (tutThen === 'play') newRun(); else state = 'title'; }
+function tutDone() { if (tutThen === 'play') newRun(); else state = tutThen === 'menu' ? 'menu' : 'title'; }
 function openScreen(s) { screenFrom = state; state = s; }
 // The leaderboard opens from anywhere with L or its button (user, 2026-12-12) and goes back to exactly where you
 // were; the game waits underneath (chips, wheels and the jackpot board only move in their own state).
@@ -1235,6 +1251,7 @@ cv.addEventListener('wheel', e => {
 }, { passive: false });
 cv.addEventListener('pointerup', () => { newsDrag = null; });
 cv.addEventListener('pointermove', e => {
+  padSleep();
   const p = toLogical(e); mx = p.x; my = p.y; aimX = clampAim(p.x);
   if (newsDrag && state === 'news') {   // the thumb moves with the pointer; dragging the list itself (a finger) moves it the other way
     const sb = newsBar(), d = p.y - newsDrag.y0;
@@ -1250,6 +1267,7 @@ function phoneFullscreen() {
     .catch(() => {});
 }
 cv.addEventListener('pointerdown', e => {
+  padSleep();
   phoneFullscreen();
   if (portrait()) return;
   audioOn();
@@ -1303,6 +1321,14 @@ function pressBtn(id) {
   else if (id === 'catPrev') catPage = Math.max(0, catPage - 1);
   else if (id === 'catNext') catPage = Math.min(catPages() - 1, catPage + 1);
   else if (id.startsWith('buy')) buyPerk(+id.slice(3));
+  else if (id.startsWith('lay_')) { setLayout(id.slice(4)); state = layoutThen; layoutFirst = false; }
+  else if (id === 'layBack') state = layoutThen;
+  else if (id === 'menu') openMenu();
+  else if (id === 'menuResume') closeMenu();
+  else if (id === 'menuSound') toggleSound();
+  else if (id === 'menuLayout') { layoutThen = 'menu'; state = 'layout'; }
+  else if (id === 'menuTut') openTut('menu');
+  else if (id === 'menuBoard') openBoard();
 }
 function primaryAction() {
   if (state === 'news') newsAdvance();
@@ -1355,10 +1381,8 @@ addEventListener('keydown', e => {
   else if (state === 'news' && (e.code === 'ArrowDown' || e.code === 'ArrowUp')) newsScrollBy(e.code === 'ArrowDown' ? 60 : -60);
   else if (state === 'news' && (e.code === 'PageDown' || e.code === 'PageUp')) newsScrollBy(e.code === 'PageDown' ? 400 : -400);
   else if (e.code === 'Escape') host('exitfull');
-  else if (e.code === 'KeyS') {   // S for sound (user, 2026-12-13; was M)
-    muted = !muted; localStorage.setItem('pegdrop.muted', muted ? '1' : '0');
-    if (master) master.gain.value = muted ? 0 : 0.5;
-  } else if (e.code === 'KeyF') { freePlay = !freePlay; if (freePlay) usedFree = true; }
+  else if (e.code === 'KeyS') toggleSound();   // S for sound (user, 2026-12-13; was M)
+  else if (e.code === 'KeyF') { freePlay = !freePlay; if (freePlay) usedFree = true; }
 });
 addEventListener('keyup', e => { keys[e.code] = false; });
 addEventListener('contextmenu', e => e.preventDefault());
@@ -1367,6 +1391,7 @@ addEventListener('contextmenu', e => e.preventDefault());
 let acc = 0, prev = performance.now();
 const STEP = 1 / 240;
 function update(dt) {
+  if (state === 'menu' || state === 'layout' || (state === 'tut' && tutThen === 'menu')) return;   // the menu pauses the game too
   if (state === 'board') return;   // the leaderboard pauses everything, the game clock included, so nothing moves on underneath
   if (state === 'shop' && RUN_STATES.includes(shopFrom)) {   // the shop pauses the game too; only its own glow keeps moving
     time += dt; gemFlash = Math.max(0, gemFlash - dt * 1.5); return;
@@ -1715,8 +1740,23 @@ const TOUCH_WORDS = [
   [/CLICKING/g, 'TAPPING'], [/CLICK/g, 'TAP'],
 ];
 function touchWords(str) { for (const [a, b] of TOUCH_WORDS) str = str.replace(a, b); return str; }
+// With a controller connected: say which button, and drop the keyboard hints
+const PAD_WORDS = [
+  [/ +\(press [^)]*\)/g, ''], [/ +\([A-Z]\)$/, ''], ['Click or press Space to play again', 'Press A to play again'],
+  ['or press Space to start a new run', 'or pick this line for a new run'], [/Click or press Space to /g, 'Press A to '],
+  ['Aim with the mouse or arrow keys  ·  click or Space drops a chip, keep clicking for more', 'Aim with the stick  ·  A drops a chip, hold A for more'],
+  ['Click the machine or press Space to pull the lever', 'Press A to pull the lever'],
+  ['KEEP CLICKING FOR MORE', 'HOLD A FOR MORE'], [/CLICK A /g, 'PICK A '], [/CLICK/g, 'PRESS A'],
+  ['Type your name. It goes on the leaderboard when the game ends.', 'Type your name, or pick START to play as Player. It goes on the leaderboard.'],
+];
+const keyHints = () => !LITE && !pad;   // the keyboard hint lines (press 1, F11 full screen...)
+// Console (user, 2026-12-15): small text is bigger, for a TV across the room. fitText still shrinks to fit.
+const consoleSize = size => isConsole() && size < 24 ? Math.min(24, Math.round(size * 1.25)) : size;
+let sizedAlready = false;
 function text(str, x, y, size, color, align = 'center', weight = '700', glow = 0) {
   if (LITE) str = touchWords(String(str));
+  else if (pad) { str = String(str); for (const [a, b] of PAD_WORDS) str = str.replace(a, b); }
+  if (!sizedAlready) size = consoleSize(size);
   ctx.font = `${weight} ${size}px ${FONT}`;
   ctx.textAlign = align; ctx.textBaseline = 'middle';
   if (glow) { ctx.shadowColor = color; ctx.shadowBlur = glow; }
@@ -1724,9 +1764,11 @@ function text(str, x, y, size, color, align = 'center', weight = '700', glow = 0
   ctx.shadowBlur = 0;
 }
 function fitText(str, x, y, size, maxW, color, align = 'center', weight = '800', glow = 0) {
+  size = consoleSize(size);
   ctx.font = `${weight} ${size}px ${FONT}`;
   while (size > 12 && ctx.measureText(str).width > maxW) { size -= 2; ctx.font = `${weight} ${size}px ${FONT}`; }
-  text(str, x, y, size, color, align, weight, glow);
+  sizedAlready = true;
+  try { text(str, x, y, size, color, align, weight, glow); } finally { sizedAlready = false; }
 }
 function wrap(str, x, y, size, maxW, color, lineH) {
   ctx.font = `500 ${size}px ${FONT}`;
@@ -2303,7 +2345,7 @@ function drawKey(rows, rh = 30) {
     const y = 1052 - h + 64 + i * rh;
     if (k.startsWith('w:')) drawStick(demoStick(70, y, -0.5, k.slice(2), 20));
     else drawPeg({ x: 70, y, r: PR, type: k, base: k, flash: 0, used: false });
-    text(label, 105, y, rh < 28 ? 19 : 21, 'rgba(255,255,255,0.85)', 'left', '600');
+    fitText(label, 105, y, rh < 28 ? 19 : 21, 300 - 105 - 12, 'rgba(255,255,255,0.85)', 'left', '600');
   });
 }
 
@@ -2339,7 +2381,7 @@ function drawRight() {
   box(x, 780, w, 196, 'STARTING BONUS', C.violet);
   if (state === 'title') {
     text('?', x + w / 2, 862, 64, C.violet, 'center', '900', 14);
-    text('A random one every run', x + w / 2, 940, 18, 'rgba(255,255,255,0.7)', 'center', '600');
+    fitText('A random one every run', x + w / 2, 940, 18, w - 24, 'rgba(255,255,255,0.7)', 'center', '600');
   } else {
     const cx = x + w / 2, cy = 852;
     ctx.save(); ctx.translate(cx, cy); ctx.scale(0.55, 0.55); ctx.translate(-cx, -cy);
@@ -2353,7 +2395,7 @@ function drawRight() {
     fitText(starter.desc, cx, 946, 16, w - 26, 'rgba(255,255,255,0.7)', 'center', '600');
   }
   button('board', 'LEADERBOARD  (L)', x, 994, w, 50, C.pink, state === 'play' || state === 'place', 22);   // only clickable on the board itself, not under another screen   // replaced the "F free play" hint (user, 2026-12-12)
-  if (!LITE) text(`F11 full screen · S sound${muted ? ' (off)' : ''}`, x + w / 2, 1062, 16, 'rgba(255,255,255,0.45)', 'center', '600');
+  if (keyHints()) text(`F11 full screen · S sound${muted ? ' (off)' : ''}`, x + w / 2, 1062, 16, 'rgba(255,255,255,0.45)', 'center', '600');
 }
 
 // ---------- Upgrade cards ----------
@@ -2488,7 +2530,7 @@ function drawCard(u, x, y, hov, i) {   // i < 0: no "press N" line (the card lis
     wrap(cardDesc(u), x + CARD_W / 2, y + 305, 22, CARD_W - 44, 'rgba(255,255,255,0.82)', 29);
     const how = u.id === 'stealer' ? 'happens by itself' : u.id === 'jackpotDrop' ? 'play it now' : u.place ? (u.count ? `you place ${u.count}` : 'you place it') : 'added now';
     text(how, x + CARD_W / 2, y + CARD_H - 50, 20, u.id === 'stealer' ? STEAL_RED : u.place ? C.gold : C.teal, 'center', '800');
-    if (!LITE && i >= 0) text(`press ${i + 1}`, x + CARD_W / 2, y + CARD_H - 22, 18, 'rgba(255,255,255,0.45)', 'center', '600');
+    if (keyHints() && i >= 0) text(`press ${i + 1}`, x + CARD_W / 2, y + CARD_H - 22, 18, 'rgba(255,255,255,0.45)', 'center', '600');
 }
 
 // ---------- Death Match wheel ----------
@@ -2561,7 +2603,7 @@ function drawWheel() {
     rrect(x, y, w, h, 20); ctx.fillStyle = sel ? '#3a2f10' : '#0c3442'; ctx.fill();
     ctx.lineWidth = sel ? 5 : 3; ctx.strokeStyle = sel ? C.gold : can ? C.teal : 'rgba(255,255,255,0.2)';
     ctx.shadowColor = C.gold; ctx.shadowBlur = sel ? 24 : 0; ctx.stroke(); ctx.shadowBlur = 0;
-    text(`LEVEL ${i + 1}${!LITE && open ? `  (press ${i + 1})` : ''}`, x + w / 2, y + 30, 28, sel ? C.gold : '#ffffff', 'center', '900');
+    text(`LEVEL ${i + 1}${keyHints() && open ? `  (press ${i + 1})` : ''}`, x + w / 2, y + 30, 28, sel ? C.gold : '#ffffff', 'center', '900');
     if (PERK_COST[i]) { drawGemIcon(x + w / 2 - 34, y + 66, 15); text(String(PERK_COST[i]), x + w / 2 - 12, y + 66, 30, can ? '#ffffff' : 'rgba(255,255,255,0.4)', 'left', '900'); }
     else text('FREE', x + w / 2, y + 66, 30, C.teal, 'center', '900');
     text(perkOpen(i) ? PERK_LEVEL_INFO[i] : `Opens at level ${PERK_OPENS[i]}`, x + w / 2, y + 98, 19, perkOpen(i) ? 'rgba(255,255,255,0.7)' : C.pink, 'center', '700');
@@ -2587,7 +2629,8 @@ function drawScreens() {
     button('cards', 'ALL CARDS', bx + 2 * (bw + gp), 700, bw, 80, C.violet, true, 28);
     button('shop', 'GEM SHOP', bx + 3 * (bw + gp), 700, bw, 80, '#3fd8ff', true, 28);
     button('board', 'LEADERBOARD', bx + 4 * (bw + gp), 700, bw, 80, C.pink, true, 28);
-    if (!LITE) text('Space play  ·  H how to play  ·  C all cards  ·  G gem shop  ·  L leaderboard', CX, 820, 24, 'rgba(255,255,255,0.55)', 'center', '600');
+    button('menu', 'MENU', 40, 30, 220, 64, C.teal, true, 26);
+    if (keyHints()) text('Space play  ·  H how to play  ·  C all cards  ·  G gem shop  ·  L leaderboard', CX, 820, 24, 'rgba(255,255,255,0.55)', 'center', '600');
     if (best > 0) text(`Best run: ${money(best)}  ·  ${'reached ' + lvlName(Math.max(1, bestLevel)).toLowerCase()}`, CX, 890, 28, 'rgba(255,255,255,0.7)', 'center', '600');
   } else if (state === 'over') {
     overlay();
@@ -2610,6 +2653,7 @@ function drawScreens() {
     if (time - overAt > 1.0 && Math.sin(time * 4) > -0.3) text(can ? 'or press Space to start a new run' : 'Click or press Space to play again', CX, 885, can ? 30 : 42, C.gold, 'center', '800', 20);
     button('shop', 'GEM SHOP  (press G)', CX - 420, 950, 400, 64, '#3fd8ff', true, 26);
     button('board', 'LEADERBOARD  (press L)', CX + 20, 950, 400, 64, C.pink, true, 26);
+    button('menu', 'MENU', 40, 30, 220, 64, C.teal, true, 26);
   } else if (state === 'upgrade') drawCards();
   else if (state === 'wheel') drawWheel();
   else if (state === 'shop') drawShop();
@@ -2619,6 +2663,8 @@ function drawScreens() {
   else if (state === 'name') drawNameScreen();
   else if (state === 'cards') drawCatalog();
   else if (state === 'jackpot') drawJackpot();
+  else if (state === 'layout') drawLayoutPick();
+  else if (state === 'menu') drawMenu();
 }
 
 // ---------- Buttons ----------
@@ -2691,7 +2737,7 @@ function drawShop() {
     else {
       drawGemIcon(x + SH_W / 2 - 52, yy + 228, 17);
       text(String(cost), x + SH_W / 2 - 26, yy + 228, 34, can ? '#ffffff' : 'rgba(255,255,255,0.4)', 'left', '900');
-      if (!LITE) text(`press ${i + 1}`, x + SH_W - 24, yy + 246, 17, 'rgba(255,255,255,0.4)', 'right', '600');
+      if (keyHints()) text(`press ${i + 1}`, x + SH_W - 24, yy + 246, 17, 'rgba(255,255,255,0.4)', 'right', '600');
       if (!can) text(`need ${cost - gems} more`, x + 24, yy + 246, 17, 'rgba(255,255,255,0.4)', 'left', '600');
     }
     if (can) btns.push({ id: 'buy' + i, x, y, w: SH_W, h: SH_H });
@@ -2749,7 +2795,7 @@ function drawNews() {
   }
   if (NEWS_CARDS.length) button('newsNext', 'NEXT: NEW CARDS  →', CX - 230, by + bh - 100, 460, 72, C.gold, true, 30);
   else button('newsClose', 'CLOSE', CX - 200, by + bh - 100, 400, 72, C.gold, true, 32);
-  if (!LITE) text(NEWS_CARDS.length ? 'press Space or Enter for the new cards' : 'press Space or Enter to close', CX, by + bh + 40, 24, 'rgba(255,255,255,0.5)', 'center', '600');
+  if (keyHints()) text(NEWS_CARDS.length ? 'press Space or Enter for the new cards' : 'press Space or Enter to close', CX, by + bh + 40, 24, 'rgba(255,255,255,0.5)', 'center', '600');
   newsX(bx, by, bw);
 }
 function drawNewsCards(bx, by, bw, bh) {
@@ -2768,7 +2814,7 @@ function drawNewsCards(bx, by, bw, bh) {
   text('See every card any time with the ALL CARDS button on the title screen.', CX, by + 650, 24, 'rgba(255,255,255,0.6)', 'center', '600');
   button('newsBack', '←  BACK', CX - 430, by + bh - 100, 220, 72, C.teal, true, 28);
   button('newsClose', 'CLOSE', CX - 180, by + bh - 100, 360, 72, C.gold, true, 32);
-  if (!LITE) text('press Space or Enter to close', CX, by + bh + 40, 24, 'rgba(255,255,255,0.5)', 'center', '600');
+  if (keyHints()) text('press Space or Enter to close', CX, by + bh + 40, 24, 'rgba(255,255,255,0.5)', 'center', '600');
   newsX(bx, by, bw);
 }
 function newsX(bx, by, bw) {
@@ -2815,7 +2861,8 @@ function drawLeaderboard() {
 // ---------- How to play ----------
 const TUT = [
   { title: 'DROP YOUR CHIPS', lines: () => [
-      LITE ? 'Tap where you want a chip to drop. Keep tapping to drop more.' : 'Aim with the mouse or arrow keys, then click or press Space to drop a chip. Keep going to drop more.',
+      LITE ? 'Tap where you want a chip to drop. Keep tapping to drop more.'
+        : pad ? 'Aim with the left stick, then press A to drop a chip. Hold A to keep dropping.' : 'Aim with the mouse or arrow keys, then click or press Space to drop a chip. Keep going to drop more.',
       'Every peg a chip bounces off pays a little. The pocket it lands in at the bottom pays the most.',
       'The pockets pay $1,000 up to $100,000 in the middle. The two $0 pockets pay nothing.'],
     art(x, y) {
@@ -2947,6 +2994,249 @@ function drawTurnPhone(t) {
   text('SIDEWAYS TO PLAY', 0, 188, 30, C.gold, 'center', '900');
   text('Peg Drop plays on a wide screen', 0, 232, 17, 'rgba(255,255,255,0.7)', 'center', '600');
 }
+function toggleSound() {
+  muted = !muted; localStorage.setItem('pegdrop.muted', muted ? '1' : '0');
+  if (master) master.gain.value = muted ? 0 : 0.5;
+}
+
+// ---------- Menu (user, 2026-12-15) ----------
+// MENU on the title and game over screens, Start on a controller (any time). The game waits while it is open.
+let menuFrom = 'title';
+const MENU_FROM = ['title', 'over', 'play', 'place', 'upgrade', 'wheel', 'cards', 'shop'];
+function openMenu() {
+  if (!MENU_FROM.includes(state)) return;
+  if (state === 'wheel' && wheel && (wheel.spinning || wheel.result >= 0)) return;
+  menuFrom = state; state = 'menu';
+}
+function closeMenu() { if (state === 'menu') state = menuFrom; }
+function drawMenu() {
+  ctx.fillStyle = 'rgba(3,10,18,0.88)'; ctx.fillRect(0, 0, W, H);
+  const bw = 760, bh = 760, bx = CX - bw / 2, by = 150;
+  box(bx, by, bw, bh, null);
+  text('MENU', CX, by + 90, 84, C.gold, 'center', '900', 26);
+  const items = [['menuResume', 'RESUME', C.gold], ['menuSound', `SOUND: ${muted ? 'OFF' : 'ON'}`, C.teal],
+    ['menuLayout', `LAYOUT: ${(layout || 'desktop').toUpperCase()}`, C.violet], ['menuTut', 'HOW TO PLAY', C.teal], ['menuBoard', 'LEADERBOARD', C.pink]];
+  items.forEach(([id, label, col], i) => button(id, label, CX - 260, by + 180 + i * 104, 520, 80, col, true, 32));
+}
+
+// ---------- "How are you playing?" (user, 2026-12-15) ----------
+const LAYOUT_INFO = {
+  mobile: ['MOBILE', 'For phones.', 'Everything fits on the screen,', 'big buttons for your thumbs.'],
+  desktop: ['DESKTOP', 'For computers.', 'The full layout with the side', 'panels, mouse and keyboard.'],
+  console: ['CONSOLE', 'For a TV and a controller.', 'Bigger text you can read', 'from the couch.'],
+};
+const suggestedLayout = () => LITE ? 'mobile' : pad ? 'console' : 'desktop';
+const LAY_W = 480, LAY_H = 500, LAY_GAP = 50, LAY_Y = 290;
+function drawLayoutIcon(m, x, y) {
+  ctx.lineWidth = 6; ctx.lineJoin = 'round';
+  if (m === 'mobile') {
+    rrect(x - 42, y - 74, 84, 148, 14); ctx.fillStyle = 'rgba(46,230,214,0.12)'; ctx.fill(); ctx.strokeStyle = C.teal; ctx.stroke();
+    ctx.beginPath(); ctx.arc(x, y + 58, 6, 0, Math.PI * 2); ctx.fillStyle = C.teal; ctx.fill();
+  } else if (m === 'desktop') {
+    rrect(x - 110, y - 70, 220, 130, 10); ctx.fillStyle = 'rgba(255,197,61,0.12)'; ctx.fill(); ctx.strokeStyle = C.gold; ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(x, y + 60); ctx.lineTo(x, y + 82); ctx.moveTo(x - 50, y + 84); ctx.lineTo(x + 50, y + 84); ctx.stroke();
+  } else {
+    rrect(x - 120, y - 80, 240, 120, 10); ctx.fillStyle = 'rgba(255,79,163,0.12)'; ctx.fill(); ctx.strokeStyle = C.pink; ctx.stroke();
+    rrect(x - 58, y + 52, 116, 46, 23); ctx.fillStyle = '#0c3442'; ctx.fill(); ctx.strokeStyle = C.pink; ctx.stroke();
+    ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(x - 36, y + 75); ctx.lineTo(x - 20, y + 75); ctx.moveTo(x - 28, y + 67); ctx.lineTo(x - 28, y + 83); ctx.stroke();
+    for (const [dx, dy] of [[26, 68], [38, 80]]) { ctx.beginPath(); ctx.arc(x + dx, y + dy, 5, 0, Math.PI * 2); ctx.fillStyle = C.pink; ctx.fill(); }
+  }
+}
+function drawLayoutPick() {
+  ctx.fillStyle = 'rgba(3,10,18,0.94)'; ctx.fillRect(0, 0, W, H);
+  text('HOW ARE YOU PLAYING?', CX, 130, 84, C.gold, 'center', '900', 28);
+  text('Pick a layout. You can change it any time in MENU.', CX, 215, 30, 'rgba(255,255,255,0.75)', 'center', '600');
+  const x0 = CX - (3 * LAY_W + 2 * LAY_GAP) / 2, sug = suggestedLayout();
+  LAYOUTS.forEach((m, i) => {
+    const x = x0 + i * (LAY_W + LAY_GAP), y = LAY_Y, [name, l1, l2, l3] = LAYOUT_INFO[m];
+    const hov = !LITE && mx >= x && mx <= x + LAY_W && my >= y && my <= y + LAY_H, cur = m === layout;
+    rrect(x, y, LAY_W, LAY_H, 28); ctx.fillStyle = hov ? '#123f4d' : '#0a2a36'; ctx.fill();
+    ctx.lineWidth = cur || hov ? 5 : 3; ctx.strokeStyle = hov ? '#ffffff' : cur ? C.gold : 'rgba(180,240,255,0.35)'; ctx.stroke();
+    drawLayoutIcon(m, x + LAY_W / 2, y + 140);
+    text(name, x + LAY_W / 2, y + 290, 54, '#ffffff', 'center', '900');
+    fitText(l1, x + LAY_W / 2, y + 355, 28, LAY_W - 50, C.teal, 'center', '800');
+    fitText(l2, x + LAY_W / 2, y + 400, 24, LAY_W - 50, 'rgba(255,255,255,0.75)', 'center', '600');
+    fitText(l3, x + LAY_W / 2, y + 434, 24, LAY_W - 50, 'rgba(255,255,255,0.75)', 'center', '600');
+    if (m === 'mobile') fitText('(the upright phone layout comes in the next test)', x + LAY_W / 2, y + 474, 17, LAY_W - 40, 'rgba(255,255,255,0.45)', 'center', '600');
+    const tag = cur ? 'CURRENT' : m === sug && layoutFirst ? 'SUGGESTED' : '';
+    if (tag) {
+      rrect(x + LAY_W / 2 - 100, y - 22, 200, 44, 22); ctx.fillStyle = cur ? C.gold : C.teal; ctx.fill();
+      text(tag, x + LAY_W / 2, y, 22, '#06121f', 'center', '900');
+    }
+    btns.push({ id: 'lay_' + m, x, y, w: LAY_W, h: LAY_H });
+  });
+  if (!layoutFirst) button('layBack', 'BACK', CX - 150, 860, 300, 72, C.teal, true, 30);
+}
+
+// ---------- Game controller (user, 2026-12-15) ----------
+// Any Xbox/PlayStation-style controller (the browser's Gamepad API), in every layout. The D-pad or left stick moves
+// a gold highlight between what can be picked on screen (buttons, upgrade cards, places to put an upgrade, the
+// wheel); A picks it, the same as a click there. In a round the stick aims and A drops (hold for more).
+// B back, X All Cards / continue / new cards, Y Gem Shop, View leaderboard, Start menu, LB/RB page left/right.
+let padHeld = {}, padNext = {}, padFocus = null, aInPlay = false, btnsScreen = 0;
+function padSleep() { if (padActive) { padActive = false; cv.style.cursor = ''; } }
+function padKey(code) {   // the same as pressing that key
+  dispatchEvent(new KeyboardEvent('keydown', { code }));
+  dispatchEvent(new KeyboardEvent('keyup', { code }));
+}
+const aiming = () => state === 'play' || (state === 'jackpot' && jp && jp.phase === 'aim');
+function padTargets() {
+  const T = [], add = (id, x, y, w, h) => T.push({ id, x, y, w, h, cx: x + w / 2, cy: y + h / 2 });
+  if (aiming() || state === 'jackpot') return T;
+  if (state === 'upgrade') {
+    offers.forEach((_, i) => add('card' + i, cardX(i), CARD_Y, CARD_W, CARD_H));
+    if (rerolls > 0) add('reroll', RR_X - RR_W / 2, RR_Y - RR_H / 2, RR_W, RR_H);
+  }
+  if (state === 'place') placeTargets().forEach((t, i) => {
+    if (placing.place === 'slot') add('pt' + i, t.x - SLOT_W / 2 + 6, t.y - 40, SLOT_W - 12, 80);
+    else if (placing.place === 'hole') add('pt' + i, (t.x1 + t.x2) / 2 - 26, (t.y1 + t.y2) / 2 - 26, 52, 52);
+    else add('pt' + i, t.x - 26, t.y - 26, 52, 52);
+  });
+  if (state === 'wheel' && wheel && !wheel.spinning) add('wheel', CX - 300, 285, 600, 600);
+  if (state === 'over') {
+    if (canContinue()) add('cont', CX - CONT_W / 2, CONT_Y - CONT_H / 2, CONT_W, CONT_H);
+    if (time - overAt > 1.0) add('newrun', CX - 420, 862, 840, 46);
+  }
+  const gemsOk = canOpenShop() && !['layout', 'menu', 'board'].includes(state);   // the gem counter only where the shop can open
+  for (let i = btnsScreen; i < btns.length; i++) { const b = btns[i]; if (b.id !== 'gems' || gemsOk) add('b:' + b.id, b.x, b.y, b.w, b.h); }
+  return T;
+}
+const PAD_FIRST = ['b:play', 'b:nameGo', 'b:newsNext', 'b:newsClose', 'b:menuResume', 'b:tutNext', 'card0', 'wheel', 'cont', 'newrun', 'pt0', 'b:back', 'b:boardClose', 'b:catNext'];
+function padCurrent(T) {
+  let f = padFocus && T.find(t => t.id === padFocus);
+  if (!f && state === 'layout') f = T.find(t => t.id === 'b:lay_' + (layout || suggestedLayout()));
+  if (!f) for (const id of PAD_FIRST) if ((f = T.find(t => t.id === id))) break;
+  if (!f) f = T[0];
+  padFocus = f ? f.id : null;
+  return f;
+}
+function padMove(dx, dy) {
+  const T = padTargets(), f = padCurrent(T);
+  if (!f) return;
+  let best = null, bs = Infinity;
+  for (const t of T) {
+    if (t === f) continue;
+    const vx = t.cx - f.cx, vy = t.cy - f.cy, along = vx * dx + vy * dy;
+    if (along <= 8) continue;
+    const sc = along + Math.abs(vx * dy - vy * dx) * 2.5;
+    if (sc < bs) { bs = sc; best = t; }
+  }
+  if (best) { padFocus = best.id; sfx.card(); }
+}
+function padSelect() {
+  const f = padCurrent(padTargets());
+  if (f) { mx = f.cx; my = f.cy; refreshHover(); const id = btnAt(mx, my); if (id) { pressBtn(id); return; } }
+  primaryAction();
+}
+function padBack() {
+  if (state === 'menu') closeMenu();
+  else if (state === 'layout') { if (!layoutFirst) state = layoutThen; }
+  else if (state === 'tut') { if (tutPage > 0) tutPage--; else if (tutThen !== 'play') tutDone(); }
+  else if (state === 'name') { nameBox.blur(); state = 'title'; }
+  else if (state === 'news') closeNews();
+  else if (state === 'shop' || state === 'cards') closeScreen();
+  else if (state === 'board') closeBoard();
+  else if (state === 'wheel' && wheel && wheel.perk && !wheel.spinning && wheel.result < 0) pressBtn('wheelBack');
+}
+function pollPad(dt) {
+  const list = navigator.getGamepads ? Array.from(navigator.getGamepads()).filter(g => g && g.connected) : [];
+  const gp = list.find(g => g.mapping === 'standard') || list[0];
+  pad = !!gp;
+  if (!gp) { padHeld = {}; padSleep(); return; }
+  const b = i => !!(gp.buttons[i] && gp.buttons[i].pressed), ax = gp.axes[0] || 0, ay = gp.axes[1] || 0, ry = gp.axes[3] || 0;
+  const now = { A: b(0), B: b(1), X: b(2), Y: b(3), LB: b(4), RB: b(5), VIEW: b(8), START: b(9),
+    UP: b(12) || ay < -0.55, DOWN: b(13) || ay > 0.55, LEFT: b(14) || ax < -0.55, RIGHT: b(15) || ax > 0.55 };
+  const t = performance.now() / 1000, was = padHeld;
+  padHeld = now;
+  if (Object.values(now).some(v => v) || Math.abs(ax) > 0.25 || Math.abs(ry) > 0.25) {
+    if (!padActive) { padActive = true; cv.style.cursor = 'none'; }
+  }
+  if (!padActive) return;
+  const press = k => now[k] && !was[k];
+  const rep = k => {   // a held direction repeats, like a held key
+    if (!now[k]) return false;
+    if (!was[k]) { padNext[k] = t + 0.4; return true; }
+    if (t >= padNext[k]) { padNext[k] = t + 0.13; return true; }
+    return false;
+  };
+  if (press('A') || press('B') || press('START')) audioOn();
+  if (press('START')) { state === 'menu' ? closeMenu() : openMenu(); return; }
+  if (press('B')) { padBack(); return; }
+  if (press('VIEW')) padKey('KeyL');
+  if (press('Y') && canOpenShop()) { sfx.card(); openShop(); }
+  if (press('X')) padKey(state === 'upgrade' ? 'KeyR' : 'KeyC');
+  if (press('LB')) padKey('ArrowLeft');
+  if (press('RB')) padKey('ArrowRight');
+  if (state === 'news' && Math.abs(ry) > 0.25) newsScrollBy(ry * 900 * dt);
+  if (aiming()) {
+    if (Math.abs(ax) > 0.15) aimX = clampAim(aimX + ax * 950 * dt);
+    else if (b(14) || b(15)) aimX = clampAim(aimX + (b(15) ? 650 : -650) * dt);
+    if (press('A')) { aInPlay = state === 'play'; padNext.A = t + 0.25; primaryAction(); }
+    else if (now.A && aInPlay && state === 'play' && t >= padNext.A) { padNext.A = t + 0.1; primaryAction(); }   // hold A to keep dropping
+    return;
+  }
+  if (state === 'jackpot') { if (press('A')) primaryAction(); return; }
+  if (press('A')) { aInPlay = false; padSelect(); return; }
+  if (rep('UP')) padMove(0, -1); else if (rep('DOWN')) padMove(0, 1);
+  else if (rep('LEFT')) padMove(-1, 0); else if (rep('RIGHT')) padMove(1, 0);
+  const f = padCurrent(padTargets());
+  if (f) { mx = f.cx; my = f.cy; }   // the highlight is the mouse: hover looks and card picks follow it
+}
+const PAD_COLORS = { A: '#3ccf5a', B: '#e8484d', X: '#3a8ee6', Y: '#f2c230' };
+function padGlyph(k, x, y) {   // a little controller button, returns its width
+  if (PAD_COLORS[k]) {
+    ctx.beginPath(); ctx.arc(x + 17, y, 17, 0, Math.PI * 2); ctx.fillStyle = PAD_COLORS[k]; ctx.fill();
+    sizedAlready = true; text(k, x + 17, y + 1, 20, '#06121f', 'center', '900'); sizedAlready = false;
+    return 34;
+  }
+  const w = k === 'STICK' ? 34 : 52;
+  rrect(x, y - 15, w, 30, 15); ctx.fillStyle = '#c9d6e8'; ctx.fill();
+  sizedAlready = true; text(k === 'STICK' ? 'L' : k === 'MOVE' ? '✥' : k, x + w / 2, y + 1, k === 'START' || k === 'VIEW' ? 13 : 18, '#06121f', 'center', '900'); sizedAlready = false;
+  return w;
+}
+function padHintList() {
+  if (state === 'play') return [['STICK', 'Aim'], ['A', 'Drop'], ['Y', 'Gem Shop'], ['START', 'Menu']];
+  if (state === 'jackpot' || (state === 'wheel' && wheel && wheel.result >= 0)) return [];   // their own prompt sits at the bottom
+  const L = [['MOVE', 'Move'], ['A', 'Select']];
+  if (['menu', 'tut', 'name', 'news', 'shop', 'cards', 'board'].includes(state) || (state === 'layout' && !layoutFirst)
+    || (state === 'wheel' && wheel && wheel.perk && !wheel.spinning && wheel.result < 0)) L.push(['B', 'Back']);
+  if (state === 'title') L.push(['X', 'All Cards'], ['Y', 'Gem Shop']);
+  if (state === 'over' && canContinue()) L.push(['X', 'Continue']);
+  if (state === 'upgrade' && rerolls > 0) L.push(['X', 'New Cards']);
+  if (state === 'cards' || state === 'tut') L.push(['LB', ''], ['RB', 'Page']);
+  if (MENU_FROM.includes(state)) L.push(['START', 'Menu']);
+  return L;
+}
+function drawPad() {
+  if (!pad) return;
+  ctx.setTransform(scale, 0, 0, scale, offX, offY);
+  // the highlight
+  if (padActive && !aiming() && state !== 'jackpot') {
+    const f = padCurrent(padTargets());
+    if (f) {
+      const pulse = 0.5 + 0.5 * Math.sin(performance.now() / 160), m = 8;
+      rrect(f.x - m, f.y - m, f.w + 2 * m, f.h + 2 * m, Math.min(30, (f.h + 2 * m) / 2));
+      ctx.lineWidth = 5 + pulse * 2; ctx.strokeStyle = C.gold; ctx.shadowColor = C.gold; ctx.shadowBlur = 18; ctx.stroke(); ctx.shadowBlur = 0;
+    }
+  }
+  // the hints at the bottom
+  const L = padHintList(), gap = 28;
+  if (!L.length) return;
+  sizedAlready = true; ctx.font = `800 22px ${FONT}`;
+  let w = 0; for (const [k, label] of L) w += (PAD_COLORS[k] ? 34 : k === 'STICK' ? 34 : 52) + (label ? 10 + ctx.measureText(label).width : 0) + gap;
+  w -= gap;
+  const y = H - 34, x0 = CX - w / 2;
+  rrect(x0 - 22, y - 24, w + 44, 48, 24); ctx.fillStyle = 'rgba(3,10,18,0.88)'; ctx.fill();
+  ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(180,240,255,0.3)'; ctx.stroke();
+  let x = x0;
+  for (const [k, label] of L) {
+    x += padGlyph(k, x, y);
+    if (label) { x += 10; ctx.font = `800 22px ${FONT}`; text(label, x, y + 1, 22, '#ffffff', 'left', '800'); x += ctx.measureText(label).width; }
+    x += gap;
+  }
+  sizedAlready = false;
+}
+
 let frameErrs = 0;
 function frame(now) {
   requestAnimationFrame(frame);   // first, so one bad frame can never stop the game
@@ -2957,8 +3247,9 @@ function frame(now) {
   }
 }
 function drawFrame(now) {
-  const dt = Math.min(0.05, (now - prev) / 1000); prev = now;
+  const dt = Math.max(0, Math.min(0.05, (now - prev) / 1000)); prev = Math.max(prev, now);   // never backwards
   if (portrait()) { drawTurnPhone(now / 1000); placeNameBox(); return; }   // the game waits while the phone is upright
+  pollPad(dt);
   update(dt);
   if (!layers || layers.w !== cv.width || layers.h !== cv.height) buildLayers();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -2975,8 +3266,10 @@ function drawFrame(now) {
   btns = [];
   drawLeft();
   drawRight();
+  btnsScreen = btns.length;   // the buttons from here on are the ones on top (a controller only moves between these)
   drawScreens();
   drawGems();
+  drawPad();
   placeNameBox();
 }
 slots = makeSlots();
