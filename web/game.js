@@ -200,7 +200,7 @@ const UPGRADES = [
   { id: 'slotBoost', r: 2, name: 'Pocket Boost', desc: 'All a pocket pays goes x1.5. A $0 pocket becomes $5,000. Once per pocket.', place: 'slot' },
   { id: 'doubleSlot', r: 2, name: 'Double Pocket', desc: 'Doubles all a pocket pays. A $0 pocket becomes $10,000. Once per pocket.', place: 'slot' },
   { id: 'bonanza', r: 3, name: 'Bonanza', desc: 'Every pocket pays $25K to $100K more, and the amount grows every round.' },
-  { id: 'warpPocket', r: 3, name: 'Warp Pocket', desc: '5 chips a round warp up top, +1 multiplier each. Stack it: +5 warps, +1 more.', place: 'slot' },
+  { id: 'warpPocket', r: 3, w: 0.5, name: 'Warp Pocket', desc: '5 chips a round warp up top, +1 multiplier each. Stack it: +5 warps, +1 more.', place: 'slot' },   // w: half as likely in the draft (user, 2026-12-17)
   { id: 'multPocket', r: 3, name: 'Multiplier Pocket', desc: 'The first 10 chips a round that land here add +2 to the round multiplier.', place: 'slot' },
   // other
   { id: 'goldRush', r: 2, name: 'Gold Rush', desc: 'Place three gold pegs that stay for good. Each one doubles a chip.', place: 'peg', count: 3 },   // you pick the pegs (user, 2026-12-17; was 3 more random gold pegs every drop)
@@ -1041,7 +1041,7 @@ function offerable(u) {
   if (u.id === 'doubleSlot') return slots.some(s => !s.dbl);
   return !(u.id === 'bigMult' && maxMult >= 16);
 }
-const cardWeight = u => RARITY[u.r].weight * (u.r >= 3 ? [1, 1.6, 2.2][perk('lucky')] : 1);   // Lucky Cards (gem shop)
+const cardWeight = u => RARITY[u.r].weight * (u.w || 1) * (u.r >= 3 ? [1, 1.6, 2.2][perk('lucky')] : 1);   // Lucky Cards (gem shop)
 function weightedPick(pool, n) {
   pool = pool.slice(); const out = [];
   while (out.length < n && pool.length) {
