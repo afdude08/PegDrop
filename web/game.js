@@ -1696,7 +1696,8 @@ const WSEG = Math.PI * 2 / DM_WHEEL.length;
 const HALF_WEDGES = ['clonePegs3', 'cloneStorm', 'warpPocket'];
 // Midas Trio is a half wedge on both wheels (user, 2026-12-17: it came up too often)
 function wheelGeo() {
-  const ws = wheel.list.map(u => u.id === 'midasTrio' || (wheel.perk && HALF_WEDGES.includes(u.id)) ? 0.5 : 1);
+  // Mega Bonanza is a half wedge on the Perk Wheel too (user, 2026-12-17: it came up too often; not in the update box)
+  const ws = wheel.list.map(u => u.id === 'midasTrio' || (wheel.perk && (HALF_WEDGES.includes(u.id) || u.id === 'megaBonanza')) ? 0.5 : 1);
   const sum = ws.reduce((a, b) => a + b, 0), out = [];
   let a = 0;
   for (const w of ws) { const size = Math.PI * 2 * w / sum; out.push({ c: a + size / 2, size, w: w / sum }); a += size; }
