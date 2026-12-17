@@ -203,7 +203,7 @@ const UPGRADES = [
   { id: 'warpPocket', r: 3, name: 'Warp Pocket', desc: '5 chips a round warp up top, +1 multiplier each. Stack it: +5 warps, +1 more.', place: 'slot' },
   { id: 'multPocket', r: 3, name: 'Multiplier Pocket', desc: 'The first 10 chips a round that land here add +2 to the round multiplier.', place: 'slot' },
   // other
-  { id: 'goldRush', r: 2, name: 'Gold Rush', desc: 'Three more gold pegs appear on every drop.' },
+  { id: 'goldRush', r: 2, name: 'Gold Rush', desc: 'Place three gold pegs that stay for good. Each one doubles a chip.', place: 'peg', count: 3 },   // you pick the pegs (user, 2026-12-17; was 3 more random gold pegs every drop)
   { id: 'bigMult', r: 5, name: 'Mega Multiplier', desc: 'One gold peg hit now makes a chip x16 straight away.' },
 ];
 // Death Match wheel prizes: all legendary, only won on the wheel, never in the card draft
@@ -219,13 +219,15 @@ const WHEEL = [
   { id: 'gemRefill', r: 5, wheel: 'GEM|REFILL', name: 'Gem Refill', desc: 'Adds 250 gems to whatever you have left.' },
   // 3 Warp Pockets (user, 2026-12-12): took Golden Stack's wedge on the Perk Wheel's level 3, in the same purple
   { id: 'warpPockets3', r: 5, wheel: '3 WARP|POCKETS', name: '3 Warp Pockets', desc: 'Place three Warp Pockets. Each warps 5 chips a round, +1 multiplier each.', place: 'slot', count: 3 },
+  { id: 'chips5', r: 5, wheel: '+5|CHIPS', name: '+5 Chips', desc: 'Five more chips in your stack, every round.' },   // back on the Death Match wheel (user, 2026-12-17)
   { id: 'multSurge', r: 5, wheel: 'MULTIPLIER|SURGE', name: 'Multiplier Surge', desc: 'Once per run. Every round\'s starting multiplier is x5 for the rest of the game.' },
 ];
 const upgradeById = Object.fromEntries(UPGRADES.concat(WHEEL).map(u => [u.id, u]));
 // The Death Match wheel: +5 Chips was swapped for a second Clone Storm (user, 2026-12-11); Gold Fever became Big Board,
 // Golden Stack became Second Life (renamed Second Chance, user 2026-12-12), and Gem Refill was added as a 9th wedge (user, 2026-12-12). Golden Stack stays on the Perk Wheel.
 // One Clone Storm wedge, not two (user, 2026-12-14: clone walls came up too often), so the wheel has 8 wedges.
-const DM_WHEEL = ['megaBonanza', 'cloneStorm', 'jackpotPocket', 'gemRefill', 'secondLife', 'midasTrio', 'bigBoard', 'multSurge'].map(id => upgradeById[id]);
+// +5 Chips took the Mega Bonanza wedge (user, 2026-12-17); a once-per-run prize that's been won still turns into a Mega Bonanza.
+const DM_WHEEL = ['chips5', 'cloneStorm', 'jackpotPocket', 'gemRefill', 'secondLife', 'midasTrio', 'bigBoard', 'multSurge'].map(id => upgradeById[id]);
 // Perk Wheel (user, 2026-12-10): after a cleared round you can spin this instead of picking a card.
 // Good prizes, but one wedge is the Point Stealer: a random pocket turns red for the next round and
 // takes its amount away from your score instead of paying it.
@@ -256,9 +258,8 @@ const perkList = i => PERK_LEVELS[i].map(u => u.id === 'jackpotDrop' && jpUsed ?
 // Jackpot Pocket, Big Board and Multiplier Surge are once per run (Big Board and Surge since 2026-12-14: won again and
 // again they made Death Match scores run away); once taken, their wedge is a Mega Bonanza
 const oncePerRun = u => (u.id === 'jackpotPocket' || u.id === 'bigBoard' || u.id === 'multSurge') && taken[u.id] ? upgradeById.megaBonanza : u;
-// Perk Wheel levels open as the game goes on (user, 2026-12-14: 250 starting gems bought three level 3 spins in level 1)
-const PERK_OPENS = [1, 3, 6];
-const perkOpen = i => lvlOf(level) >= PERK_OPENS[i];
+// All three Perk Wheel levels are open from level 1 (user, 2026-12-17; from 2026-12-14 they opened at levels 1, 3 and 6)
+const perkOpen = i => true;
 const PERK_LEVEL_INFO = ['Good prizes', 'Bigger prizes', 'Legendary · JACKPOT'];
 const STEAL_RED = '#ff2d4a';
 // What one chip in the red pocket takes: a share of this round's goal, 20% / 40% / 60% for a level 1 / 2 / 3 wheel
@@ -278,8 +279,14 @@ let state = 'title';   // title | upgrade | wheel | place | play | over | news
 // 'YYYY-MM-DD' + letter form. If the player has no saved id (PegDrop.exe --show-updates), only the newest update shows.
 // The box scrolls (user, 2026-12-12): mouse wheel, the scroll bar on the right (drag it or click the track), arrow keys.
 // What goes in it (user, 2026-12-12): new features and bug fixes only, never looks-only (cosmetic) changes.
-const NEWS_ID = '2026-12-15c';
+const NEWS_ID = '2026-12-17';
 const NEWS_ALL = [
+  ['+5 CHIPS ON THE DEATH MATCH WHEEL', '+5 Chips is back on the Death Match wheel, in place of Mega Bonanza.', '2026-12-17'],
+  ['PERK WHEEL ANY TIME', 'All three Perk Wheel levels are open from level 1, and you can spin it in the Death Match too.', '2026-12-17'],
+  ['MIDAS TRIO RARER', 'Midas Trio has a smaller wedge on the wheels, so it comes up less often.', '2026-12-17'],
+  ['GOLD RUSH: YOU PICK THE PEGS', 'Gold Rush now lets you choose three pegs to turn gold, and they stay gold for good.', '2026-12-17'],
+  ['PLACE YOUR STARTING KIT', 'Every run starts with a kit of 1 or 2 clone walls and 1 to 3 clone pegs, and you choose where they go.', '2026-12-17'],
+  ['WARPS CROSS THE BOARD', 'A warp on the left drops its chip back in on the right side, and a warp on the right drops it on the left. The middle pocket still drops anywhere.', '2026-12-17'],
   ['UPGRADES LIST FIXED', 'With lots of pieces on the board, On the Board no longer covers your Upgrades list.', '2026-12-15c'],
   ['BIG MULTIPLIERS IN WORDS', 'Huge multipliers now read like x17.18 billion and stay inside their box.', '2026-12-15c'],
   ['ONLY WHAT\'S NEW', 'This box now shows only what changed since you last played, not every update ever.', '2026-12-15b'],
@@ -291,14 +298,12 @@ const NEWS_ALL = [
   ['ONCE PER POCKET', 'Pocket Boost and Double Pocket can each go on a pocket only once.', '2026-12-14b'],
   ['MULTIPLIER POCKET', 'Only the first 10 chips a round that land in it raise the multiplier.', '2026-12-14b'],
   ['DEATH MATCH WHEEL', 'Big Board and Multiplier Surge can be won once per run. Clone Storm has one wedge now, not two.', '2026-12-14b'],
-  ['PERK WHEEL LEVELS', 'Level 2 of the Perk Wheel opens at level 3, and level 3 opens at level 6.', '2026-12-14b'],
   ['RARER POCKET CARDS', 'Pocket +$30,000 and Pocket Boost are now rare (2 stars).', '2026-12-14b'],
   ['BIGGER NUMBER NAMES', 'Money past decillion now shows in words too, all the way to vigintillion.', '2026-12-14b'],
   ['GEM SHOP RESETS', 'When a game ends and you can\'t pay for a continue, your Gem Shop perks reset. Your gems are kept.', '2026-12-13g'],
   ['FIRST GOAL: $25,000', 'Level 1 round 1 now has a $25,000 goal, up from $10,000.', '2026-12-13f'],
   ['MIDAS PEG: x10', 'A Midas peg now pays $1,000 a hit, and any chip that touches it goes x10 on everything.', '2026-12-13f'],
   ['BIGGER MONEY', 'Every amount is now x10: pockets, goals, bounces, rings and pocket cards. Same game, bigger wins!', '2026-12-13d'],
-  ['RANDOM STARTING BONUS', 'Every run starts with one surprise, like clone walls or a Warp Pocket. A new card under Run Total shows it.', '2026-12-13c'],
   ['CLONE WALLS FIXED', 'Clone walls now clone a chip every time one lands on them, even with lots of chips falling.', '2026-12-13c'],
   ['SOUND KEY IS NOW S', 'Press S to turn the sound on or off.', '2026-12-13c'],
   ['BIGGER DEATH MATCH BONANZAS', 'In the Death Match, Bonanza and Mega Bonanza now grow with each round\'s goal.', '2026-12-13a'],
@@ -521,53 +526,31 @@ function newRun() {
   slots = makeSlots();
   level = 1; total = 0; chipsPerLevel = START_CHIPS + perk('chip'); goldCount = GOLD_START + perk('gold'); maxMult = 8;
   runId = Date.now(); runName = playerName; runEntry = null; usedFree = freePlay; overRank = -1;
-  taken = {}; jpUsed = false; specials = perk('golden') ? ['golden'] : []; lastPick = null; multBonus = 1; wheel = null; runBestDrop = 0; newBest = false; lastScore = 0; lastGoal = 0; continues = 0; gemsEarned = 0; secondLives = 0;
-  // Starting layout (user, 2026-12-13; was always a guide funnel and a clone funnel): one pink clone peg plus ONE
-  // random starting bonus from STARTERS. A funnel is a mirrored V of two walls slanting inward with a one-peg gap
-  // at the bottom: guide walls up high, pink clone walls lower down. Where things go is random.
-  const funnels = (r0, r1) => {
-    const out = [];
-    for (const lh of holes) {
-      if (lh.vert || lh.a.row < r0 || lh.a.row > r1 || lh.b.x < lh.a.x) continue;   // left side slants down-right
-      const rh = holes.find(o => !o.vert && o.a.row === lh.a.row && o.b.x < o.a.x && Math.abs(o.b.x - lh.b.x - SLOT_W) < 1);
-      if (rh) out.push([lh, rh]);
-    }
-    return shuffle(out);
-  };
-  let pinkPegs = 1;
-  starter = STARTERS[(Math.random() * STARTERS.length) | 0];
-  const special = { midasPeg: ['midas', 1], bouncyPegs: ['bouncy', 2], magnet: ['magnet', 1], goldPeg: ['gold', 1] }[starter.id];
-  if (starter.id === 'guideFunnel') { const f = funnels(1, 4)[0]; if (f) for (const h of f) sticks.push(makeStick(h, 'guide')); }
-  else if (starter.id === 'cloneFunnel') {
-    const f = funnels(4, 8).find(f => f.every(h => !h.stick && linkOk(h)));
-    if (f) for (const h of f) sticks.push(makeStick(h, 'clone')); else pinkPegs += 2;
-  } else if (starter.id === 'clonePegs') pinkPegs += 2;
-  else if (starter.id === 'warpPocket' || starter.id === 'multPocket') {
-    const sl = slots[1 + ((Math.random() * (NSLOT - 2)) | 0)];   // not an end pocket
-    slotEffect(starter.id, sl); taken[starter.id] = 1;
-  }
-  const onWall = p => sticks.some(st => st.hole.a === p || st.hole.b === p);
-  const pp = shuffle(playPegs.filter(p => p.row >= 3 && p.row <= 9 && !onWall(p)));
-  for (let i = 0; i < pinkPegs; i++) pp[i].base = pp[i].type = 'pink';
-  if (special) for (let i = 0; i < special[1]; i++) pp[pinkPegs + i].base = pp[pinkPegs + i].type = special[0];
+  taken = {}; jpUsed = false; specials = perk('golden') ? ['golden'] : []; lastPick = null; multBonus = 1; wheel = null; runBestDrop = 0; newBest = false; lastScore = 0; lastGoal = 0; continues = 0; gemsEarned = 0; secondLives = 0; dmWheelNext = false;
+  // Starting kit (user, 2026-12-17; guide walls taken out the same day): every run rolls 1 or 2 clone walls and 1 or 2 clone pegs
+  // (3 clone pegs about 1 run in 10), and the player places each one before round 1 (see START_KIT, applyUpgrade).
+  const two = () => Math.random() < 0.5 ? 1 : 2;
+  kit = { clone: two(), pegs: Math.random() < 0.1 ? 3 : two() };
   rearm();
-  startLevel();   // round 1 starts straight away; upgrades come after each cleared round
-  banner.sub = `Starting bonus: ${starter.name}  ·  goal ${money(goal)}`;
+  startLevel();   // round 1 is set up now, and starts once the kit is on the board; upgrades come after each cleared round
+  kitLeft = START_KIT.filter(k => kit[k.n]).map(k => ({ ...k, count: kit[k.n] }));
+  nextKit();
 }
-// One of these is on the board at the start of every run, picked at random (user, 2026-12-13)
-// (title and desc show on the STARTING BONUS card; icon borrows an upgrade card's picture, funnels draw their own)
-const STARTERS = [
-  { id: 'guideFunnel', name: '2 guide walls', title: 'GUIDE WALLS', desc: 'Two walls funnel chips inward' },
-  { id: 'cloneFunnel', name: '2 clone walls', title: 'CLONE WALLS', desc: 'Two pink walls clone your chips' },
-  { id: 'warpPocket', name: 'a Warp Pocket', title: 'WARP POCKET', desc: '5 chips a round warp, +1 multiplier', icon: 'warpPocket' },
-  { id: 'multPocket', name: 'a Multiplier Pocket', title: 'MULTIPLIER POCKET', desc: '10 chips a round add +2 multiplier', icon: 'multPocket' },
-  { id: 'clonePegs', name: '2 more clone pegs', title: '3 CLONE PEGS', desc: 'Three pink pegs clone your chips', icon: 'clonePegs3' },
-  { id: 'midasPeg', name: 'a Midas peg', title: 'MIDAS PEG', desc: '$1,000 a hit, and chips go x10', icon: 'midasPeg' },
-  { id: 'bouncyPegs', name: '2 bouncy pegs', title: 'BOUNCY PEGS', desc: 'Fling chips, 5x bounce points', icon: 'bouncyPegs' },
-  { id: 'magnet', name: 'a magnet peg', title: 'MAGNET PEG', desc: 'Pulls falling chips toward it', icon: 'magnet' },
-  { id: 'goldPeg', name: 'a golden peg', title: 'GOLDEN PEG', desc: 'Doubles a chip on every drop', icon: 'goldPeg' },
+// The starting kit, placed with the same tools as a placed upgrade card. Never in the card draft (not in UPGRADES).
+const START_KIT = [
+  { id: 'startClone', n: 'clone', name: 'Clone Wall', place: 'hole', start: true },
+  { id: 'startPegs', n: 'pegs', name: 'Clone Peg', place: 'peg', start: true },
 ];
-let starter = STARTERS[0];
+let kit = { clone: 2, pegs: 1 }, kitLeft = [];
+// put the next kit piece in your hand; false once the kit is all placed
+function nextKit() {
+  while (kitLeft.length) {
+    const k = kitLeft.shift();
+    placing = { ...k, left: k.count };
+    if (placeTargets().length) { state = 'place'; return true; }
+  }
+  placing = null; return false;
+}
 
 // rearm() first, so permanent special pegs used up in the last round show what they really are
 // The cards can't be clicked for a moment after they appear, so a click meant for dropping chips
@@ -577,7 +560,15 @@ let upgradeAt = -9, lastPick = null;
 function openUpgrades() { rearm(); state = 'upgrade'; offers = pickOffers(); rerolls = 1 + perk('reroll'); upgradeAt = time; }
 function openPerkWheel() {
   state = 'wheel'; sfx.card();
-  wheel = { rot: Math.random() * Math.PI * 2, spinning: false, result: -1, lastSeg: 0, perk: true, lvl: 0, list: PERK_LEVELS[0] };
+  wheel = { rot: Math.random() * Math.PI * 2, spinning: false, result: -1, lastSeg: 0, perk: true, lvl: 0, list: PERK_LEVELS[0], dm: inDeathMatch(level) };
+  dmWheelNext = wheel.dm;   // in the Death Match, the free prize wheel still comes after the Perk Wheel's prize
+}
+// The Perk Wheel in the Death Match (user, 2026-12-17): before the free prize wheel spins, you can pay for a Perk
+// Wheel spin as well. After its prize (placed or applied), the prize wheel comes back instead of the round starting.
+let dmWheelNext = false;
+function nextRound() {
+  if (dmWheelNext) { dmWheelNext = false; openWheel(); return true; }
+  startLevel(); return false;
 }
 function startGame() { state = 'name'; }   // name first, then the game (or the tutorial the very first time)
 function openTut(then) { tutThen = then; tutPage = 0; state = 'tut'; localStorage.setItem('pegdrop.tutSeen', '1'); }
@@ -910,7 +901,11 @@ function land(b) {
   if (s.warp && s.warpUsed < WARPS_PER_LEVEL * s.warp) {
     s.warpUsed++; roundMult += s.warp; s.flash = 1; lightPocket(s);
     burst(b.x, b.y, C.violet, 30, 420);
-    b.x = L + BR + Math.random() * (R - L - 2 * BR); b.y = DROP_Y; b.vx = (Math.random() - 0.5) * 60; b.vy = 0;
+    // where it comes back in (user, 2026-12-17): a warp left of the middle pocket drops on the right side, right of the
+    // middle pocket, and the other way round; the middle pocket drops anywhere
+    const mid = (NSLOT - 1) / 2, midL = L + mid * SLOT_W, midR = midL + SLOT_W;
+    const [x0, x1] = b.lane < mid ? [midR, R - BR] : b.lane > mid ? [L + BR, midL] : [L + BR, R - BR];
+    b.x = x0 + Math.random() * (x1 - x0); b.y = DROP_Y; b.vx = (Math.random() - 0.5) * 60; b.vy = 0;
     b.lane = -1; b.trail = []; b.still = 0; b.chkY = b.y;
     burst(b.x, b.y, C.violet, 20, 300);
     popups.push({ x: cx, y: DIV_TOP - 30, text: `WARP${s.warp > 1 ? ' +' + s.warp : '!'}  ROUND ${times(roundMult)}`, color: C.violet, size: 38, t: 0 });
@@ -1081,7 +1076,7 @@ function putWall(hole, kind) {
   if (hole.stick) sticks = sticks.filter(s => s !== hole.stick);   // replacing a wall
   sticks.push(makeStick(hole, kind));
 }
-const wallKind = id => id === 'cloneWall' || id === 'cloneStorm' ? 'clone' : id === 'bouncyWalls' ? 'bouncy' : 'guide';
+const wallKind = id => id === 'cloneWall' || id === 'cloneStorm' || id === 'startClone' ? 'clone' : id === 'bouncyWalls' ? 'bouncy' : 'guide';
 function slotEffect(id, s) {
   const u = upgradeById[id];
   if (u && u.bonus) s.bonus += pocketAmt(u);
@@ -1128,8 +1123,8 @@ function bonanzaAmt(r) {   // rounded to a tidy figure: the nearest 1% of the to
   return Math.round((lo + (hi - lo) * ((Math.random() * 9) | 0) / 8) / step) * step;
 }
 function applyUpgrade(u, target) {
-  lastPick = cardName(u);
-  if (u.id !== 'stealer' && (!placing || placing.left === (placing.count || 1))) taken[u.id] = (taken[u.id] || 0) + 1;
+  if (!u.start) lastPick = cardName(u);
+  if (u.id !== 'stealer' && !u.start && (!placing || placing.left === (placing.count || 1))) taken[u.id] = (taken[u.id] || 0) + 1;
   let stolen = null;
   if (target) switch (u.place) {
     case 'hole':
@@ -1150,7 +1145,6 @@ function applyUpgrade(u, target) {
     case 'extraChips3': chipsPerLevel += 3; break;
     case 'goldenChip': specials.push('golden'); break;
     case 'chargingChip': specials.push('charging'); break;
-    case 'goldRush': goldCount += 3; break;   // 3, to match its picture (user, 2026-12-12)
     case 'bigMult': maxMult = 16; break;
     case 'chips5': chipsPerLevel += 5; break;
     case 'goldenStack': specials.push('golden', 'golden'); break;
@@ -1179,8 +1173,9 @@ function applyUpgrade(u, target) {
   if (target) { burst(target.x ?? (L + (slots.indexOf(target) + 0.5) * SLOT_W), target.y ?? FLOOR, C.gold, 30, 400); sfx.place(); }
   if (placing && --placing.left > 0 && placeTargets().length) return;   // more to place
   placing = null;
+  if (u.start) { if (!nextKit()) { state = 'play'; banner.t = 0; } return; }   // the starting kit: next piece, or round 1 begins
   headNote = '';
-  startLevel();
+  if (nextRound()) { bonanzaWon = 0; return; }   // back to the Death Match prize wheel: the Bonanza is on the pockets already
   if (bonanzaWon) {
     banner = { text: bonanzaName, sub: `+${money(bonanzaWon)} on every pocket${headNote}`, t: 0, color: C.gold };
     confetti(); sfx.big(); bonanzaWon = 0;
@@ -1293,7 +1288,8 @@ function pressBtn(id) {
   else if (id === 'newsBack') newsPage = 0;   // the leaderboard's X and CLOSE go back to where you were, mid-game included
   else if (id === 'spin') { if (time - upgradeAt >= CARD_LOCK && gems >= PERK_COST[0]) openPerkWheel(); }
   else if (id.startsWith('plvl')) { if (wheel && wheel.perk && !wheel.spinning && wheel.result < 0) { const i = +id.slice(4); if (gems >= PERK_COST[i] && perkOpen(i)) { wheel.lvl = i; wheel.list = perkList(i); } } }
-  else if (id === 'wheelBack') { state = 'upgrade'; wheel = null; }
+  else if (id === 'wheelBack') { if (wheel && wheel.dm) { dmWheelNext = false; openWheel(); } else { state = 'upgrade'; wheel = null; } }
+  else if (id === 'dmPerk') { if (wheel && !wheel.perk && !wheel.spinning && wheel.result < 0 && gems >= PERK_COST[0]) openPerkWheel(); }
   else if (id === 'tutBack') tutPage = Math.max(0, tutPage - 1);
   else if (id === 'tutNext') tutNext();
   else if (id === 'tutSkip') tutDone();
@@ -1347,6 +1343,7 @@ addEventListener('keydown', e => {
   else if (state === 'tut' && e.code === 'ArrowRight') tutNext();
   else if (state === 'upgrade' && e.code === 'KeyW') { audioOn(); pressBtn('spin'); }
   else if (state === 'wheel' && wheel && wheel.perk && !wheel.spinning && wheel.result < 0 && e.code === 'KeyB') pressBtn('wheelBack');
+  else if (state === 'wheel' && wheel && !wheel.perk && e.code === 'KeyW') { audioOn(); pressBtn('dmPerk'); }
   else if (state === 'wheel' && wheel && wheel.perk && /^Digit[123]$/.test(e.code)) pressBtn('plvl' + (+e.code.slice(5) - 1));
   else if (e.code === 'F11') { e.preventDefault(); host('fullscreen'); }
   else if (state === 'news' && (e.code === 'Escape' || e.code === 'KeyB')) closeNews();
@@ -1544,7 +1541,7 @@ function finishJackpot() {
   const p = jp.prize; jp = null; placing = null;
   headStart = p.amt ? { amt: p.amt, jack: p.kind === 'jackpot' } : null;   // banked by startLevel
   lastPick = 'Jackpot Slots';
-  if (!p.up) { startLevel(); return; }
+  if (!p.up) { nextRound(); return; }
   const u = { ...upgradeById[p.up], fromWheel: true };
   if (p.times > 1 && u.count) u.count *= p.times;   // three of a kind: twice the walls or pegs
   if (u.id === 'megaBonanza') u.amt = 2 * bonanzaAmt(level) * p.times;
@@ -1655,10 +1652,11 @@ function drawJackpot() {
 // 8 wedges, wedge i centred at angle rot + i*WSEG from the pointer at the top
 const WSEG = Math.PI * 2 / DM_WHEEL.length;
 // Wedge sizes: on the Perk Wheel the clone and Warp wedges are half as wide, so half as likely
-// (user, 2026-12-10: they came up too often). The Death Match wheel keeps equal wedges.
+// (user, 2026-12-10: they came up too often). The Death Match wheel keeps equal wedges, apart from Midas Trio.
 const HALF_WEDGES = ['clonePegs3', 'cloneStorm', 'warpPocket'];
+// Midas Trio is a half wedge on both wheels (user, 2026-12-17: it came up too often)
 function wheelGeo() {
-  const ws = wheel.list.map(u => wheel.perk && HALF_WEDGES.includes(u.id) ? 0.5 : 1);
+  const ws = wheel.list.map(u => u.id === 'midasTrio' || (wheel.perk && HALF_WEDGES.includes(u.id)) ? 0.5 : 1);
   const sum = ws.reduce((a, b) => a + b, 0), out = [];
   let a = 0;
   for (const w of ws) { const size = Math.PI * 2 * w / sum; out.push({ c: a + size / 2, size, w: w / sum }); a += size; }
@@ -1860,11 +1858,12 @@ function drawBanner() {
     msg = 'GOAL REACHED!  LET THE CHIPS FINISH'; col = C.gold;
   } else if (state === 'place' && placing) {
     const nm = cardName(placing).toUpperCase();
-    msg = placing.id === 'guideWall' ? 'WALL: POINT BETWEEN TWO PEGS TO ADD ONE, OR AT A WALL TO REMOVE IT'
+    if (placing.start) msg = `STARTING KIT: ${placing.place === 'peg' ? 'CLICK A PEG FOR A CLONE PEG' : `POINT BETWEEN TWO PEGS FOR A ${nm}`}  (${placing.left} LEFT)`;
+    else msg = placing.id === 'guideWall' ? 'WALL: POINT BETWEEN TWO PEGS TO ADD ONE, OR AT A WALL TO REMOVE IT'
       : placing.place === 'hole' ? `${nm}: POINT BETWEEN TWO PEGS, OR AT A WALL TO SWAP IT`
       : placing.id.startsWith('removePeg') ? 'CLICK A PEG TO REMOVE IT'
       : placing.place === 'peg' ? `CLICK A PEG FOR YOUR ${nm}` : `CLICK A POCKET FOR YOUR ${nm}`;
-    if (placing.count) msg += `  (${placing.left} LEFT)`;
+    if (placing.count && !placing.start) msg += `  (${placing.left} LEFT)`;
     col = C.gold;
   }
   if (!msg) return;
@@ -2163,7 +2162,7 @@ function drawDropper() {
   ctx.beginPath(); ctx.moveTo(x - hw - 4, bot); ctx.lineTo(x + hw + 4, bot); ctx.stroke();
 }
 
-const PEG_TYPE_FOR = { bouncyPegs: 'bouncy', magnet: 'magnet', midasPeg: 'midas', midasTrio: 'midas', clonePeg: 'pink', clonePegs3: 'pink', goldPeg: 'gold', ringPeg: 'ring' };
+const PEG_TYPE_FOR = { startPegs: 'pink', goldRush: 'gold', bouncyPegs: 'bouncy', magnet: 'magnet', midasPeg: 'midas', midasTrio: 'midas', clonePeg: 'pink', clonePegs3: 'pink', goldPeg: 'gold', ringPeg: 'ring' };
 function drawPlacement() {
   if (state !== 'place' || !placing) return;
   const pulse = 0.5 + 0.5 * Math.sin(time * 5);
@@ -2188,7 +2187,7 @@ function drawPlacement() {
     const type = PEG_TYPE_FOR[placing.id];
     if (type) drawPeg({ ...t, type, base: type, used: false, flash: 0.6 });
     if (type && t.base !== 'normal') text('SWAP', t.x, t.y - 36, 22, C.gold, 'center', '900', 10);
-    else {   // removing
+    else if (!type) {   // removing (a peg card on a plain peg showed this X too, until 2026-12-17)
       ctx.strokeStyle = '#ff6b7f'; ctx.lineWidth = 4;
       ctx.beginPath(); ctx.moveTo(t.x - 12, t.y - 12); ctx.lineTo(t.x + 12, t.y + 12); ctx.moveTo(t.x + 12, t.y - 12); ctx.lineTo(t.x - 12, t.y + 12); ctx.stroke();
     }
@@ -2335,22 +2334,20 @@ function drawRight() {
   fitText(money(total), x + w / 2, 692, 40, w - 30, '#ffffff', 'center', '900');
   fitText(`best ${money(best)}`, x + w / 2, 735, 20, w - 24, 'rgba(255,255,255,0.7)', 'center', '600');
 
-  // STARTING BONUS (user, 2026-12-13): what this run started with, in the space the Upgrades box left
-  box(x, 780, w, 196, 'STARTING BONUS', C.violet);
+  // STARTING KIT (user, 2026-12-17; was STARTING BONUS, then STARTING BOARD): this run's kit, which you place yourself
+  box(x, 780, w, 196, 'STARTING KIT', C.violet);
   if (state === 'title') {
     text('?', x + w / 2, 862, 64, C.violet, 'center', '900', 14);
-    text('A random one every run', x + w / 2, 940, 18, 'rgba(255,255,255,0.7)', 'center', '600');
+    fitText('A new kit every run', x + w / 2, 940, 18, w - 26, 'rgba(255,255,255,0.7)', 'center', '600');
   } else {
-    const cx = x + w / 2, cy = 852;
-    ctx.save(); ctx.translate(cx, cy); ctx.scale(0.55, 0.55); ctx.translate(-cx, -cy);
-    if (starter.icon) drawIcon(upgradeById[starter.icon], cx, cy);
-    else {   // a funnel: two walls slanting inward
-      drawStick(demoStick(cx - 34, cy, 0.7, starter.id === 'cloneFunnel' ? 'clone' : 'guide', 30));
-      drawStick(demoStick(cx + 34, cy, -0.7, starter.id === 'cloneFunnel' ? 'clone' : 'guide', 30));
-    }
-    ctx.restore();
-    fitText(starter.title, cx, 914, 22, w - 30, '#ffffff', 'center', '900');
-    fitText(starter.desc, cx, 946, 16, w - 26, 'rgba(255,255,255,0.7)', 'center', '600');
+    const cx = x + w / 2, rows = [['clone', kit.clone, kit.clone > 1 ? 'clone walls' : 'clone wall'], ['peg', kit.pegs, kit.pegs > 1 ? 'clone pegs' : 'clone peg']];
+    rows.forEach(([k, n, label], i) => {
+      const y = 850 + i * 46;
+      if (k === 'peg') drawPeg({ x: x + 46, y, r: PR, type: 'pink', base: 'pink', flash: 0, used: false });
+      else drawStick(demoStick(x + 46, y, -0.5, k, 15));
+      text(`${n}  ${label}`, x + 82, y + 1, 22, '#ffffff', 'left', '800');
+    });
+    fitText(state === 'place' && placing && placing.start ? 'Place them on the board' : 'Placed at the start of the run', cx, 950, 16, w - 26, 'rgba(255,255,255,0.7)', 'center', '600');
   }
   button('board', 'LEADERBOARD  (L)', x, 994, w, 50, C.pink, state === 'play' || state === 'place', 22);   // only clickable on the board itself, not under another screen   // replaced the "F free play" hint (user, 2026-12-12)
   if (!LITE) text(`F11 full screen · S sound${muted ? ' (off)' : ''}`, x + w / 2, 1062, 16, 'rgba(255,255,255,0.45)', 'center', '600');
@@ -2564,11 +2561,15 @@ function drawWheel() {
     text(`LEVEL ${i + 1}${!LITE && open ? `  (press ${i + 1})` : ''}`, x + w / 2, y + 30, 28, sel ? C.gold : '#ffffff', 'center', '900');
     if (PERK_COST[i]) { drawGemIcon(x + w / 2 - 34, y + 66, 15); text(String(PERK_COST[i]), x + w / 2 - 12, y + 66, 30, can ? '#ffffff' : 'rgba(255,255,255,0.4)', 'left', '900'); }
     else text('FREE', x + w / 2, y + 66, 30, C.teal, 'center', '900');
-    text(perkOpen(i) ? PERK_LEVEL_INFO[i] : `Opens at level ${PERK_OPENS[i]}`, x + w / 2, y + 98, 19, perkOpen(i) ? 'rgba(255,255,255,0.7)' : C.pink, 'center', '700');
+    text(PERK_LEVEL_INFO[i], x + w / 2, y + 98, 19, 'rgba(255,255,255,0.7)', 'center', '700');
     ctx.globalAlpha = 1;
     if (open && can) btns.push({ id: 'plvl' + i, x, y, w, h });
   }
-  if (pk && !wheel.spinning && wheel.result < 0) button('wheelBack', '←  BACK TO THE CARDS  (press B)', 40, H - 104, 470, 64, C.teal, true, 24);
+  if (pk && !wheel.spinning && wheel.result < 0) button('wheelBack', wheel.dm ? '←  PRIZE WHEEL  (press B)' : '←  BACK TO THE CARDS  (press B)', 40, H - 104, 470, 64, C.teal, true, 24);
+  if (!pk && !wheel.spinning && wheel.result < 0) {   // the Perk Wheel is open in the Death Match too, as a paid extra spin first
+    const can = gems >= PERK_COST[0];
+    button('dmPerk', can ? 'PERK WHEEL FIRST  (press W)' : `PERK WHEEL: NEEDS ${PERK_COST[0]} GEMS`, 40, H - 104, 470, 64, C.gold, can, 24);
+  }
 }
 
 // ---------- Screens ----------
@@ -2702,7 +2703,7 @@ function drawShop() {
 // ---------- All the cards (user, 2026-12-10): every card as it looks, 10 to a page ----------
 const onPerk = id => PERK_LEVELS.some(l => l.some(p => p.id === id));
 const CATALOG = UPGRADES.slice().sort((a, b) => a.r - b.r).map(u => ({ u, tag: onPerk(u.id) ? 'ALSO ON THE PERK WHEEL' : '' }))
-  .concat(WHEEL.map(u => ({ u, tag: u.id === 'warpPockets3' ? 'PERK WHEEL LEVEL 3 ONLY' : !DM_WHEEL.includes(u) ? 'PERK WHEEL ONLY' : onPerk(u.id) ? 'DEATH MATCH + PERK WHEEL' : 'DEATH MATCH WHEEL ONLY' })),
+  .concat(WHEEL.map(u => ({ u, tag: u.id === 'warpPockets3' ? 'PERK WHEEL LEVEL 3 ONLY' : u.id === 'megaBonanza' ? 'DEATH MATCH + PERK WHEEL' : !DM_WHEEL.includes(u) ? 'PERK WHEEL ONLY' : onPerk(u.id) ? 'DEATH MATCH + PERK WHEEL' : 'DEATH MATCH WHEEL ONLY' })),
     [{ u: JACKPOT_DROP, tag: 'PERK WHEEL LEVEL 3 ONLY' }]);
 const CAT_PER = 10, CAT_K = 0.7;
 let catPage = 0;
@@ -2877,7 +2878,7 @@ const TUT = [
       'After each round you clear, pick 1 of 3 upgrade cards. Some you place on the board yourself.',
       'More stars means rarer and stronger. Don\'t like the three? Take a free NEW CARDS. ALL CARDS on the title screen shows them all.',
       'Or spin the Perk Wheel for gems instead: level 1 costs 25 gems and has good prizes.',
-      'Level 2 (50 gems, opens at level 3) has bigger prizes. Level 3 (75 gems, opens at level 6) has legendary prizes and the Jackpot Slots, once per run (a head start on the next goal; three JACKPOTs meet the whole goal).'],
+      'Level 2 (50 gems) has bigger prizes. Level 3 (75 gems) has legendary prizes and the Jackpot Slots, once per run (a head start on the next goal; three JACKPOTs meet the whole goal).'],
     art(x, y) {
       [1, 3, 5].forEach((r, i) => {
         const cx = x - 360 + i * 175, rar = RARITY[r];
