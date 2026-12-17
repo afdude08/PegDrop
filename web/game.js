@@ -279,8 +279,10 @@ let state = 'title';   // title | upgrade | wheel | place | play | over | news
 // 'YYYY-MM-DD' + letter form. If the player has no saved id (PegDrop.exe --show-updates), only the newest update shows.
 // The box scrolls (user, 2026-12-12): mouse wheel, the scroll bar on the right (drag it or click the track), arrow keys.
 // What goes in it (user, 2026-12-12): new features and bug fixes only, never looks-only (cosmetic) changes.
-const NEWS_ID = '2026-12-17';
+const NEWS_ID = '2026-12-17b';
 const NEWS_ALL = [
+  ['SETTINGS', 'A new Settings screen lets you turn the sound volume up or down. Open it with the gear button or press O.', '2026-12-17b'],
+  ['ALL CARDS ANY TIME', 'Press C at any point in a game to look through all the cards, then go right back to where you were.', '2026-12-17b'],
   ['+5 CHIPS ON THE DEATH MATCH WHEEL', '+5 Chips is back on the Death Match wheel, in place of Mega Bonanza.', '2026-12-17'],
   ['PERK WHEEL ANY TIME', 'All three Perk Wheel levels are open from level 1, and you can spin it in the Death Match too.', '2026-12-17'],
   ['MIDAS TRIO RARER', 'Midas Trio has a smaller wedge on the wheels, so it comes up less often.', '2026-12-17'],
@@ -456,6 +458,8 @@ let tutPage = 0, tutThen = 'title', screenFrom = 'title';
 let best = +(localStorage.getItem('pegdrop.best2') || 0);
 let bestLevel = +(localStorage.getItem('pegdrop.bestLevel') || 0);
 let muted = localStorage.getItem('pegdrop.muted') === '1';
+// Sound volume 0-100 (user, 2026-12-17: Settings screen); 100 is the old full volume
+let volume = (() => { const v = localStorage.getItem('pegdrop.volume'); return v === null || isNaN(+v) ? 100 : Math.max(0, Math.min(100, +v)); })();
 let aimX = CX, mx = CX, my = H / 2;
 const keys = {};
 
@@ -575,12 +579,27 @@ function openTut(then) { tutThen = then; tutPage = 0; state = 'tut'; localStorag
 function tutNext() { if (tutPage < TUT.length - 1) tutPage++; else tutDone(); }
 function tutDone() { if (tutThen === 'play') newRun(); else state = 'title'; }
 function openScreen(s) { screenFrom = state; state = s; }
+// All Cards opens any time with C (user, 2026-12-17; C is Continue on game over) and Settings with O or the gear button; both pause the game
+// and go back to exactly where you were.
+let cardsFrom = 'title', settingsFrom = 'title', volDrag = false;
+function openCards() {
+  if (state === 'cards') { closeScreen(); return; }
+  if (state === 'name' || state === 'settings') return;
+  cardsFrom = state; catPage = 0; state = 'cards';
+}
+function openSettings() {
+  if (state === 'settings') { closeSettings(); return; }
+  if (state === 'name') return;
+  settingsFrom = state; state = 'settings';
+}
+function closeSettings() { volDrag = false; state = settingsFrom; }
+const SET_TX = CX - 330, SET_TW = 660, SET_TY = 460;   // the volume slider's track
 // The leaderboard opens from anywhere with L or its button (user, 2026-12-12) and goes back to exactly where you
 // were; the game waits underneath (chips, wheels and the jackpot board only move in their own state).
 let boardFrom = 'title';
 function openBoard() { if (state === 'board' || state === 'name') return; boardFrom = state; state = 'board'; }
 function closeBoard() { state = boardFrom; }
-function closeScreen() { state = state === 'shop' ? shopFrom : screenFrom === 'over' ? 'over' : 'title'; }
+function closeScreen() { state = state === 'shop' ? shopFrom : state === 'cards' ? cardsFrom : screenFrom === 'over' ? 'over' : 'title'; }
 // The Gem Shop opens from the gem counter at the top right too (user, 2026-12-12), mid-game included: it keeps
 // its own way back (shopFrom), and the game waits underneath while it is open.
 const RUN_STATES = ['play', 'place', 'upgrade', 'wheel', 'over'];
@@ -959,9 +978,19 @@ let ac = null, master = null;
 function audioOn() {
   if (!ac) {
     ac = new AudioContext();
-    master = ac.createGain(); master.gain.value = muted ? 0 : 0.5; master.connect(ac.destination);
+    master = ac.createGain(); master.connect(ac.destination); applyVolume();
   }
   if (ac.state === 'suspended') ac.resume();
+}
+// louder steps near the top feel even, so the slider works on the square of the setting
+function applyVolume() { if (master) master.gain.value = muted ? 0 : 0.5 * Math.pow(volume / 100, 2); }
+function toggleMute() { muted = !muted; localStorage.setItem('pegdrop.muted', muted ? '1' : '0'); applyVolume(); }
+function setVolume(v) {
+  v = Math.max(0, Math.min(100, Math.round(v / 5) * 5));
+  if (v === volume && !(muted && v > 0)) return;
+  volume = v; localStorage.setItem('pegdrop.volume', String(v));
+  if (muted && v > 0) { muted = false; localStorage.setItem('pegdrop.muted', '0'); }   // moving the slider turns the sound back on
+  applyVolume(); sfx.card();   // a click at the new volume
 }
 function tone(freq, dur, type = 'sine', vol = 0.2, when = 0, slide = 0) {
   if (!ac) return;
@@ -1228,9 +1257,10 @@ cv.addEventListener('wheel', e => {
   if (state !== 'news' || newsPage) return;
   e.preventDefault(); newsScrollBy(e.deltaY * (e.deltaMode === 1 ? 30 : 1));
 }, { passive: false });
-cv.addEventListener('pointerup', () => { newsDrag = null; });
+cv.addEventListener('pointerup', () => { newsDrag = null; volDrag = false; });
 cv.addEventListener('pointermove', e => {
   const p = toLogical(e); mx = p.x; my = p.y; aimX = clampAim(p.x);
+  if (volDrag && state === 'settings') setVolume((p.x - SET_TX) / SET_TW * 100);
   if (newsDrag && state === 'news') {   // the thumb moves with the pointer; dragging the list itself (a finger) moves it the other way
     const sb = newsBar(), d = p.y - newsDrag.y0;
     newsScroll = Math.max(0, Math.min(newsMax(), newsDrag.s0 + (newsDrag.list ? -d : d / Math.max(1, sb.h - sb.th) * newsMax())));
@@ -1263,7 +1293,7 @@ cv.addEventListener('pointerdown', e => {
   refreshHover();   // a tap has no hover before it: work out what is under the finger now
   const bt = btnAt(p.x, p.y);
   if (bt) { pressBtn(bt); return; }
-  if (state === 'title' || state === 'shop' || state === 'cards' || state === 'name' || state === 'news') return;   // only the buttons do something there
+  if (state === 'title' || state === 'shop' || state === 'cards' || state === 'settings' || state === 'name' || state === 'news') return;   // only the buttons do something there
   if (state === 'board') { closeBoard(); return; }
   if (state === 'tut') { tutNext(); return; }
   // with a continue on offer, a stray click doesn't throw the run away: Space starts a new one
@@ -1295,7 +1325,13 @@ function pressBtn(id) {
   else if (id === 'tutSkip') tutDone();
   else if (id === 'nameGo') confirmName();
   else if (id === 'nameBack') state = 'title';
-  else if (id === 'cards') { catPage = 0; openScreen('cards'); }
+  else if (id === 'cards') openCards();
+  else if (id === 'settings') openSettings();
+  else if (id === 'setClose') closeSettings();
+  else if (id === 'volDown') setVolume(volume - 10);
+  else if (id === 'volUp') setVolume(volume + 10);
+  else if (id === 'volMute') toggleMute();
+  else if (id === 'volTrack') { volDrag = true; setVolume((mx - SET_TX) / SET_TW * 100); }
   else if (id === 'catPrev') catPage = Math.max(0, catPage - 1);
   else if (id === 'catNext') catPage = Math.min(catPages() - 1, catPage + 1);
   else if (id.startsWith('buy')) buyPerk(+id.slice(3));
@@ -1306,6 +1342,7 @@ function primaryAction() {
   else if (state === 'tut') tutNext();
   else if (state === 'name') confirmName();
   else if (state === 'shop' || state === 'cards') closeScreen();
+  else if (state === 'settings') closeSettings();
   else if (state === 'board') closeBoard();
   else if (state === 'wheel') wheelAction();
   else if (state === 'jackpot') jackpotAction();
@@ -1331,12 +1368,16 @@ addEventListener('keydown', e => {
   else if (state === 'upgrade' && e.code === 'KeyR') { audioOn(); reroll(); }
   else if (state === 'over' && e.code === 'KeyC') { audioOn(); continueRun(); }
   else if ((state === 'title' || state === 'over') && e.code === 'KeyG') { audioOn(); openShop(); }
+  else if (state === 'settings' && (e.code === 'KeyB' || e.code === 'Escape' || e.code === 'Backspace')) closeSettings();
+  else if (state === 'settings' && (e.code === 'ArrowLeft' || e.code === 'ArrowRight')) { audioOn(); setVolume(volume + (e.code === 'ArrowRight' ? 10 : -10)); }
+  else if (e.code === 'KeyO' && state !== 'name') { audioOn(); openSettings(); }
+  else if (e.code === 'KeyC' && state !== 'name') { audioOn(); openCards(); }   // any time (user, 2026-12-17); on game over C is Continue (above)
+  else if (state === 'cards' && e.code === 'Escape') closeScreen();
   else if (e.code === 'KeyL') { audioOn(); state === 'board' ? closeBoard() : openBoard(); }
   else if (state === 'title' && e.code === 'KeyH') { audioOn(); openTut('title'); }
   else if (state === 'shop' && /^Digit[1-5]$/.test(e.code)) { audioOn(); buyPerk(+e.code.slice(5) - 1); }
   else if ((state === 'shop' || state === 'cards') && (e.code === 'KeyB' || e.code === 'Backspace')) closeScreen();
   else if (state === 'board' && (e.code === 'KeyB' || e.code === 'Backspace')) closeBoard();
-  else if (state === 'title' && e.code === 'KeyC') { audioOn(); pressBtn('cards'); }
   else if (state === 'cards' && e.code === 'ArrowLeft') catPage = Math.max(0, catPage - 1);
   else if (state === 'cards' && e.code === 'ArrowRight') catPage = Math.min(catPages() - 1, catPage + 1);
   else if (state === 'tut' && e.code === 'ArrowLeft') tutPage = Math.max(0, tutPage - 1);
@@ -1353,8 +1394,7 @@ addEventListener('keydown', e => {
   else if (state === 'news' && (e.code === 'PageDown' || e.code === 'PageUp')) newsScrollBy(e.code === 'PageDown' ? 400 : -400);
   else if (e.code === 'Escape') host('exitfull');
   else if (e.code === 'KeyS') {   // S for sound (user, 2026-12-13; was M)
-    muted = !muted; localStorage.setItem('pegdrop.muted', muted ? '1' : '0');
-    if (master) master.gain.value = muted ? 0 : 0.5;
+    toggleMute();
   } else if (e.code === 'KeyF') { freePlay = !freePlay; if (freePlay) usedFree = true; }
 });
 addEventListener('keyup', e => { keys[e.code] = false; });
@@ -1364,7 +1404,7 @@ addEventListener('contextmenu', e => e.preventDefault());
 let acc = 0, prev = performance.now();
 const STEP = 1 / 240;
 function update(dt) {
-  if (state === 'board') return;   // the leaderboard pauses everything, the game clock included, so nothing moves on underneath
+  if (state === 'board' || state === 'settings' || state === 'cards') return;   // the leaderboard, Settings and All Cards pause everything, the game clock included, so nothing moves on underneath
   if (state === 'shop' && RUN_STATES.includes(shopFrom)) {   // the shop pauses the game too; only its own glow keeps moving
     time += dt; gemFlash = Math.max(0, gemFlash - dt * 1.5); return;
   }
@@ -2349,8 +2389,9 @@ function drawRight() {
     });
     fitText(state === 'place' && placing && placing.start ? 'Place them on the board' : 'Placed at the start of the run', cx, 950, 16, w - 26, 'rgba(255,255,255,0.7)', 'center', '600');
   }
-  button('board', 'LEADERBOARD  (L)', x, 994, w, 50, C.pink, state === 'play' || state === 'place', 22);   // only clickable on the board itself, not under another screen   // replaced the "F free play" hint (user, 2026-12-12)
-  if (!LITE) text(`F11 full screen · S sound${muted ? ' (off)' : ''}`, x + w / 2, 1062, 16, 'rgba(255,255,255,0.45)', 'center', '600');
+  button('board', 'LEADERBOARD  (L)', x, 994, w - 62, 50, C.pink, state === 'play' || state === 'place', 22);
+  button('settings', '⚙', x + w - 54, 994, 54, 50, '#9fb3c8', state === 'play' || state === 'place', 30);   // Settings (user, 2026-12-17)   // only clickable on the board itself, not under another screen   // replaced the "F free play" hint (user, 2026-12-12)
+  if (!LITE) fitText(`F11 full screen · S sound${muted ? ' (off)' : ''} · O settings · C cards`, x + w / 2, 1062, 16, w + 10, 'rgba(255,255,255,0.45)', 'center', '600');
 }
 
 // ---------- Upgrade cards ----------
@@ -2582,13 +2623,14 @@ function drawScreens() {
     text('DROP', CX, 430 + bob, 180, C.gold, 'center', '900', 40);
     text('Drop chips, clone them on pink, double them on gold.', CX, 570, 38, '#ffffff', 'center', '600');
     text('Score on every bounce, beat each round\'s goal, then pick an upgrade and build your board.', CX, 620, 30, 'rgba(255,255,255,0.75)', 'center', '500');
-    const bw = 300, gp = 24, bx = CX - (5 * bw + 4 * gp) / 2;
+    const bw = 262, gp = 20, bx = CX - (6 * bw + 5 * gp) / 2;
     button('play', 'PLAY', bx, 700, bw, 80, C.gold, true, 40);
     button('tut', 'HOW TO PLAY', bx + (bw + gp), 700, bw, 80, C.teal, true, 28);
     button('cards', 'ALL CARDS', bx + 2 * (bw + gp), 700, bw, 80, C.violet, true, 28);
     button('shop', 'GEM SHOP', bx + 3 * (bw + gp), 700, bw, 80, '#3fd8ff', true, 28);
     button('board', 'LEADERBOARD', bx + 4 * (bw + gp), 700, bw, 80, C.pink, true, 28);
-    if (!LITE) text('Space play  ·  H how to play  ·  C all cards  ·  G gem shop  ·  L leaderboard', CX, 820, 24, 'rgba(255,255,255,0.55)', 'center', '600');
+    button('settings', 'SETTINGS', bx + 5 * (bw + gp), 700, bw, 80, '#9fb3c8', true, 28);
+    if (!LITE) text('Space play  ·  H how to play  ·  C all cards  ·  G gem shop  ·  L leaderboard  ·  O settings', CX, 820, 24, 'rgba(255,255,255,0.55)', 'center', '600');
     if (best > 0) text(`Best run: ${money(best)}  ·  ${'reached ' + lvlName(Math.max(1, bestLevel)).toLowerCase()}`, CX, 890, 28, 'rgba(255,255,255,0.7)', 'center', '600');
   } else if (state === 'over') {
     overlay();
@@ -2609,8 +2651,9 @@ function drawScreens() {
       CX, CONT_Y + 1, can ? 28 : 24, CONT_W - 50, can ? '#ffffff' : 'rgba(255,255,255,0.4)', 'center', '800');
     if (shopWiped) fitText('No continue left, so your Gem Shop perks were reset. Your gems are kept.', CX, 846, 24, W - 300, '#ff8fb8', 'center', '700');
     if (time - overAt > 1.0 && Math.sin(time * 4) > -0.3) text(can ? 'or press Space to start a new run' : 'Click or press Space to play again', CX, 885, can ? 30 : 42, C.gold, 'center', '800', 20);
-    button('shop', 'GEM SHOP  (press G)', CX - 420, 950, 400, 64, '#3fd8ff', true, 26);
-    button('board', 'LEADERBOARD  (press L)', CX + 20, 950, 400, 64, C.pink, true, 26);
+    button('shop', 'GEM SHOP  (press G)', CX - 560, 950, 360, 64, '#3fd8ff', true, 26);
+    button('board', 'LEADERBOARD  (press L)', CX - 180, 950, 360, 64, C.pink, true, 26);
+    button('settings', 'SETTINGS  (press O)', CX + 200, 950, 360, 64, '#9fb3c8', true, 26);
   } else if (state === 'upgrade') drawCards();
   else if (state === 'wheel') drawWheel();
   else if (state === 'shop') drawShop();
@@ -2619,7 +2662,28 @@ function drawScreens() {
   else if (state === 'tut') drawTut();
   else if (state === 'name') drawNameScreen();
   else if (state === 'cards') drawCatalog();
+  else if (state === 'settings') drawSettings();
   else if (state === 'jackpot') drawJackpot();
+}
+
+function drawSettings() {
+  overlay();
+  const pw = 1060, ph = 680, px = CX - pw / 2, py = 190;
+  rrect(px, py, pw, ph, 30); ctx.fillStyle = '#071a26'; ctx.fill(); ctx.lineWidth = 4; ctx.strokeStyle = C.teal; ctx.stroke();
+  text('SETTINGS', CX, py + 80, 72, C.gold, 'center', '900', 24);
+  text('SOUND VOLUME', CX, py + 180, 30, '#ffffff', 'center', '800');
+  const on = !muted, k = volume / 100, ty = SET_TY;
+  rrect(SET_TX, ty - 10, SET_TW, 20, 10); ctx.fillStyle = '#0c2533'; ctx.fill();
+  if (k > 0) { rrect(SET_TX, ty - 10, SET_TW * k, 20, 10); ctx.fillStyle = on ? C.teal : 'rgba(255,255,255,0.25)'; ctx.fill(); }
+  ctx.beginPath(); ctx.arc(SET_TX + SET_TW * k, ty, 26, 0, Math.PI * 2); ctx.fillStyle = '#ffffff'; ctx.fill();
+  ctx.lineWidth = 5; ctx.strokeStyle = on ? C.gold : 'rgba(255,255,255,0.4)'; ctx.stroke();
+  btns.push({ id: 'volTrack', x: SET_TX - 30, y: ty - 40, w: SET_TW + 60, h: 80 });   // click or drag along it
+  button('volDown', '−', SET_TX - 140, ty - 40, 80, 80, C.teal, true, 48);
+  button('volUp', '+', SET_TX + SET_TW + 60, ty - 40, 80, 80, C.teal, true, 48);
+  text(on ? `${volume}%` : `SOUND OFF  (${volume}%)`, CX, ty + 80, 40, on ? '#ffffff' : C.pink, 'center', '900');
+  button('volMute', `${muted ? 'TURN SOUND ON' : 'TURN SOUND OFF'}${LITE ? '' : '  (press S)'}`, CX - 240, py + 410, 480, 70, muted ? C.pink : C.teal, true, 26);
+  if (!LITE) text('Left and Right arrows change the volume  ·  C shows all the cards any time  ·  O opens Settings', CX, py + 525, 22, 'rgba(255,255,255,0.55)', 'center', '600');
+  button('setClose', LITE ? 'CLOSE' : 'CLOSE  (press B)', CX - 200, py + 570, 400, 70, C.gold, true, 28);
 }
 
 // ---------- Buttons ----------
