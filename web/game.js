@@ -198,7 +198,7 @@ const UPGRADES = [
   { id: 'pocket6', r: 2, name: 'Pocket +$60,000', desc: 'A pocket pays $60,000 more, and the amount grows every round.', place: 'slot', bonus: 60000, share: 0.10 },
   { id: 'pocket10', r: 3, name: 'Pocket +$100,000', desc: 'A pocket pays $100,000 more, and the amount grows every round.', place: 'slot', bonus: 100000, share: 0.20 },
   { id: 'slotBoost', r: 2, name: 'Pocket Boost', desc: 'All a pocket pays goes x1.5. A $0 pocket becomes $5,000. Once per pocket.', place: 'slot' },
-  { id: 'doubleSlot', r: 2, name: 'Double Pocket', desc: 'Doubles all a pocket pays. A $0 pocket becomes $10,000. Once per pocket.', place: 'slot' },
+  { id: 'doubleSlot', r: 2, name: 'Double Pocket', desc: 'Doubles all a pocket pays. A $0 pocket becomes $10,000. Stacks on the same pocket.', place: 'slot' },
   { id: 'bonanza', r: 3, name: 'Bonanza', desc: 'Every pocket pays $25K to $100K more, and the amount grows every round.' },
   { id: 'warpPocket', r: 3, w: 0.5, name: 'Warp Pocket', desc: '5 chips a round warp up top, +1 multiplier each. Stack it: +5 warps, +1 more.', place: 'slot' },   // w: half as likely in the draft (user, 2026-12-17)
   { id: 'multPocket', r: 3, name: 'Multiplier Pocket', desc: 'The first 10 chips a round that land here add +2 to the round multiplier.', place: 'slot' },
@@ -279,8 +279,9 @@ let state = 'title';   // title | upgrade | wheel | place | play | over | news
 // 'YYYY-MM-DD' + letter form. If the player has no saved id (PegDrop.exe --show-updates), only the newest update shows.
 // The box scrolls (user, 2026-12-12): mouse wheel, the scroll bar on the right (drag it or click the track), arrow keys.
 // What goes in it (user, 2026-12-12): new features and bug fixes only, never looks-only (cosmetic) changes.
-const NEWS_ID = '2026-12-17b';
+const NEWS_ID = '2026-12-17c';
 const NEWS_ALL = [
+  ['DOUBLE POCKET STACKS', 'Double Pocket works on any pocket again, even one you already doubled. Each one doubles it again.', '2026-12-17c'],
   ['SETTINGS', 'A new Settings screen lets you turn the sound volume up or down. Open it with the gear button or press O.', '2026-12-17b'],
   ['ALL CARDS ANY TIME', 'Press C at any point in a game to look through all the cards, then go right back to where you were.', '2026-12-17b'],
   ['+5 CHIPS ON THE DEATH MATCH WHEEL', '+5 Chips is back on the Death Match wheel, in place of Mega Bonanza.', '2026-12-17'],
@@ -297,7 +298,7 @@ const NEWS_ALL = [
   ['POCKET CARDS', 'Pocket + cards no longer double every round. They still grow, but more slowly.', '2026-12-14b'],
   ['BONANZA', 'Bonanza now starts at $25K to $100K a pocket and grows more slowly. Mega Bonanza adds double.', '2026-12-14b'],
   ['DEATH MATCH GOALS', 'In the Death Match, beat your last round by a quarter to go on (it was by half).', '2026-12-14b'],
-  ['ONCE PER POCKET', 'Pocket Boost and Double Pocket can each go on a pocket only once.', '2026-12-14b'],
+  ['ONCE PER POCKET', 'Pocket Boost can go on a pocket only once.', '2026-12-14b'],
   ['MULTIPLIER POCKET', 'Only the first 10 chips a round that land in it raise the multiplier.', '2026-12-14b'],
   ['DEATH MATCH WHEEL', 'Big Board and Multiplier Surge can be won once per run. Clone Storm has one wedge now, not two.', '2026-12-14b'],
   ['RARER POCKET CARDS', 'Pocket +$30,000 and Pocket Boost are now rare (2 stars).', '2026-12-14b'],
@@ -1067,7 +1068,6 @@ const sfx = {
 // ---------- Upgrade flow ----------
 function offerable(u) {
   if (u.id === 'slotBoost') return slots.some(s => !s.boost);   // once per pocket (user, 2026-12-14)
-  if (u.id === 'doubleSlot') return slots.some(s => !s.dbl);
   return !(u.id === 'bigMult' && maxMult >= 16);
 }
 const cardWeight = u => RARITY[u.r].weight * (u.w || 1) * (u.r >= 3 ? [1, 1.6, 2.2][perk('lucky')] : 1);   // Lucky Cards (gem shop)
@@ -1224,7 +1224,7 @@ function placeTargets() {
     // any peg, including one already upgraded (it gets swapped), except one of the same kind
     return playPegs.filter(p => !p.removed && p.base !== PEG_TYPE_FOR[placing.id]);
   }
-  return slots.filter(s => !(placing.id === 'slotBoost' && s.boost) && !(placing.id === 'doubleSlot' && s.dbl))   // once per pocket
+  return slots.filter(s => !(placing.id === 'slotBoost' && s.boost))   // Pocket Boost once per pocket; Double Pocket stacks (user, 2026-12-17)
     .map(s => Object.assign(s, { x: L + (slots.indexOf(s) + 0.5) * SLOT_W, y: (DIV_TOP + FLOOR) / 2 }));
 }
 function segDist(px, py, h) {
