@@ -3389,10 +3389,10 @@ function takeTrick(u) {
 function clearTricks() { trick = null; for (const p of pegs) { p.coal = false; p.nap = null; p.ice = 0; } for (const s of slots || []) { s.robbed = 0; s.stolen = false; } for (const w of sticks) w.soot = false; }
 const trickPegs = (r0, r1) => shuffle(playPegs.filter(p => p.type === 'normal' && !p.removed && !p.santa && p.row >= r0 && p.row <= r1));
 // Every Death Match round at Christmas (user, 2026-12-24): before the first chip he walks out onto the board. Either he steals a pocket
-// (chips there pay him: the money comes off your score), or he throws 3 balls, each turning a placed peg into coal or a placed wall
+// (chips there pay him: the money comes off your score), or he throws 2 balls, each turning a placed peg into coal or a placed wall
 // into soot. Both turn chips black. What was there works again next round. Santa's gift balls clean up all of it, and the
 // Grinch Trap catches him once a game.
-const WALK_V = 560, WALK_WAIT = 0.4, HIS_BALLS = 3;
+const WALK_V = 560, WALK_WAIT = 0.4, HIS_BALLS = 2, FLY_BALLS = 3;   // thrown on his walk (was 3: those rounds were won only 18% of the time; user, 2026-12-24); dropped from his sleigh
 let dmSays = null;   // his banner for this round; the wheel's prize goes on top of it
 const strolling = () => !!trick && trick.id === 'stroll' && !trick.done;   // no chips until he has finished
 const walkX = () => L - 70 + Math.max(0, trick.t - WALK_WAIT) * WALK_V;
@@ -3440,7 +3440,7 @@ function drawStroll() {
 const BAD_BALLS = { coal: { w: 30, name: 'COAL BALL' }, soot: { w: 30, name: 'SOOT BALL' }, ice: { w: 20, name: 'ICE BALL' }, thief: { w: 20, name: 'THIEF BALL' } };
 let gFly = null;
 const flyX = () => R + 300 - (gFly.t - SLEIGH_WAIT) * 480;
-const newFly = () => ({ t: 0, sung: false, drops: Array.from({ length: HIS_BALLS }, () => L + BR + Math.random() * (R - L - 2 * BR)).sort((a, b) => b - a) });
+const newFly = () => ({ t: 0, sung: false, drops: Array.from({ length: FLY_BALLS }, () => L + BR + Math.random() * (R - L - 2 * BR)).sort((a, b) => b - a) });
 function badBall(x, y, kind) {
   if (!kind) { let r = Math.random() * 100; kind = Object.keys(BAD_BALLS).find(k => (r -= BAD_BALLS[k].w) < 0) || 'coal'; }
   const b = makeChip(x, y, 'normal'); b.grinch = kind; b.power = 1; b.color = '#4f8424';
