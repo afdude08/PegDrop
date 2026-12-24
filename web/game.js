@@ -3263,12 +3263,12 @@ function drawGrinch(x, y, k = 1, angry = false) {
     ctx.lineWidth = 2.4; ctx.lineCap = 'round'; for (const s of [-1, 1]) { ctx.beginPath(); ctx.moveTo(s * 3, -13); ctx.lineTo(s * 5, -22); ctx.stroke(); } ctx.lineCap = 'butt';
     drawSantaHat(2, -34, 1.05, -0.12); ctx.restore(); return;
   }
-  const o = 10 + 9 * j;   // the laugh
-  ctx.beginPath(); ctx.moveTo(-34, 10); ctx.quadraticCurveTo(0, 20, 34, 10); ctx.quadraticCurveTo(26, 22 + o * 1.35, 0, 23 + o); ctx.quadraticCurveTo(-26, 22 + o * 1.35, -34, 10); ctx.closePath();
-  ctx.fillStyle = '#3a0a10'; ctx.fill(); ctx.save(); ctx.clip();
+  const o = 10 + 9 * j, mouth = new Path2D();   // the laugh
+  mouth.moveTo(-34, 10); mouth.quadraticCurveTo(0, 20, 34, 10); mouth.quadraticCurveTo(26, 22 + o * 1.35, 0, 23 + o); mouth.quadraticCurveTo(-26, 22 + o * 1.35, -34, 10); mouth.closePath();
+  ctx.fillStyle = '#3a0a10'; ctx.fill(mouth); ctx.save(); ctx.clip(mouth);
   ctx.fillStyle = '#d8455a'; ctx.beginPath(); ctx.ellipse(0, 24 + o, 15, 8, 0, 0, Math.PI * 2); ctx.fill();
   ctx.fillStyle = '#fff7cf'; for (let i = -4; i <= 4; i++) { const ty = 15 - Math.abs(i) * 0.9; ctx.beginPath(); ctx.moveTo(i * 7 - 3.5, ty - 6); ctx.lineTo(i * 7 + 3.5, ty - 6); ctx.lineTo(i * 7 + 2.4, ty + 5); ctx.lineTo(i * 7 - 2.4, ty + 5); ctx.closePath(); ctx.fill(); }
-  ctx.restore(); ctx.lineWidth = 2.4; ctx.strokeStyle = '#35600f'; ctx.stroke();
+  ctx.restore(); ctx.lineWidth = 2.4; ctx.strokeStyle = '#35600f'; ctx.stroke(mouth);
   drawSantaHat(2, -34, 1.05, -0.12); ctx.restore();
 }
 // ---------- Santa and the Grinch, head to toe, on the welcome banner (user, 2026-12-24). x, y: between the feet ----------
@@ -3480,11 +3480,20 @@ function drawStart() {
   text(u.r >= 5 ? 'LEGENDARY!' : u.r >= 3 ? 'WHAT A GIFT!' : 'YOU GOT', CX, 244, 40, u.r >= 3 ? giftRar(u).color : '#ffffff', 'center', '900');
   if (t >= GIFT_SHOWN) button('startTake', (u.place ? 'PLACE IT' : 'TAKE IT') + (LITE ? '' : '  (press Space)'), CX - 190, RR_Y - 30, 380, RR_H, C.gold, true, 27);
 }
+// Under LEVEL · ROUND CLEARED: only the gems won and the next goal (user, 2026-12-24: the old line was too cluttered)
+function clearedLine(y = 187) {
+  const g = gemsEarned ? `+${gemsEarned}` : '', n = 'NEXT GOAL', m = money(goalFor(level));
+  const wd = (t, z, w) => { ctx.font = `${w} ${z}px ${FONT}`; return ctx.measureText(t).width; };
+  const wg = g ? 40 + wd(g, 34, '900') + 56 : 0, wn = wd(n, 26, '700') + 16, wm = wd(m, 38, '900');
+  let x = CX - (wg + wn + wm) / 2;
+  if (g) { drawGemIcon(x + 15, y, 15); text(g, x + 40, y + 1, 34, '#8fe9ff', 'left', '900'); x += wg; }
+  text(n, x, y + 1, 26, 'rgba(255,255,255,0.75)', 'left', '700'); text(m, x + wn, y, 38, '#ffffff', 'left', '900');
+}
 function drawPresents() {
   ctx.fillStyle = 'rgba(3,10,18,0.8)'; ctx.fillRect(0, 0, W, H); xmasBackdrop();
   if (pres.open >= 0) giftRays(offers[pres.open], time - pres.at);
   fitText(`${lvlName(level - 1)} CLEARED!`, CX, 124, 66, W - 200, XMAS ? XC.frost : C.gold, 'center', '900', 28);
-  fitText(`${money(lastScore)} against ${money(lastGoal)}  ·  +${gemsEarned} gems (◆ ${gems})  ·  Next: level ${lvlOf(level)} round ${rndOf(level)}, goal ${money(goalFor(level))}, points x${lvlOf(level)}`, CX, 186, 26, W - 120, '#ffffff', 'center', '600');
+  clearedLine();
   const mid = CARD_Y + CARD_H / 2 + 10, px = i => cardX(i) + CARD_W / 2, open = pres.open, t = time - pres.at, locked = time - upgradeAt < CARD_LOCK;
   if (open < 0) {
     const grinch = offers.some((u, i) => u === COAL && !pres.gone.includes(i));
@@ -3545,7 +3554,7 @@ function drawCards() {
   if (XMAS) { drawPresents(); return; }
   ctx.fillStyle = 'rgba(3,10,18,0.8)'; ctx.fillRect(0, 0, W, H); if (XMAS) xmasBackdrop();
   fitText(`${lvlName(level - 1)} CLEARED!`, CX, 140, 72, W - 200, XMAS ? XC.frost : C.gold, 'center', '900', 28);
-  fitText(`${money(lastScore)} against ${money(lastGoal)}  ·  +${gemsEarned} gems (◆ ${gems})  ·  Next: level ${lvlOf(level)} round ${rndOf(level)}, goal ${money(goalFor(level))}, points x${lvlOf(level)}`, CX, 212, 28, W - 120, '#ffffff', 'center', '600');
+  clearedLine(214);
   const locked = time - upgradeAt < CARD_LOCK;
   ctx.globalAlpha = locked ? 0.45 + 0.5 * (time - upgradeAt) / CARD_LOCK : 1;
   offers.forEach((u, i) => drawCard(u, cardX(i), CARD_Y + (i === hoverCard ? -12 : 0), i === hoverCard, i));
@@ -4132,5 +4141,6 @@ function drawFrame(now) {
   placeNameBox();
 }
 slots = makeSlots();
-if (XMAS && (XMAS_FORCED || localStorage.getItem('pegdrop.xmasHello') !== helloDay())) state = 'hello';
+// once a day on the website; every time in the Windows copy (user, 2026-12-24)
+if (XMAS && (XMAS_FORCED || (window.chrome && chrome.webview) || localStorage.getItem('pegdrop.xmasHello') !== helloDay())) state = 'hello';
 requestAnimationFrame(frame);
