@@ -350,8 +350,9 @@ let state = 'title';   // title | upgrade | wheel | place | play | over | news
 // 'YYYY-MM-DD' + letter form. With no saved id, or nothing newer than it, the newest update shows, so the box is never empty.
 // The box scrolls (user, 2026-12-12): mouse wheel, the scroll bar on the right (drag it or click the track), arrow keys.
 // What goes in it (user, 2026-12-12): new features and bug fixes only, never looks-only (cosmetic) changes.
-const NEWS_ID = XMAS ? '2026-12-24h' : '2026-12-24f';   // f: the newest one with lines for every day;   // the Christmas lines only show while Christmas is on
+const NEWS_ID = XMAS ? '2026-12-24i' : '2026-12-24f';   // f: the newest one with lines for every day;   // the Christmas lines only show while Christmas is on
 const NEWS_ALL = [
+  ...(XMAS ? [['NEW GRINCH CARDS', 'Six more in All the Cards. Watch out: Soot Wall can hide in your presents too!', '2026-12-24i']] : []),
   ...(XMAS ? [["THE GRINCH'S SLEIGH", 'He follows Santa in the Death Match and drops coal, soot, ice and thief balls from the other side.', '2026-12-24h']] : []),
   ...(XMAS ? [['CHRISTMAS DAY SONGS', 'From midnight the pegs play O Holy Night, and We Wish You a Merry Christmas in the Death Match.', '2026-12-24g']] : []),
   ...(XMAS ? [['THE GRINCH WALKS THE DEATH MATCH', 'Every round he steals a pocket, or turns your pegs and walls into coal and soot until the round ends.', '2026-12-24g']] : []),
@@ -428,7 +429,7 @@ const NEWS = NEWS_ALL.filter(n => isNewToPlayer(n[2]));
 // Page 2 of the box (user, 2026-12-12): the newest cards, as they look on the All Cards screen. NEXT on page 1
 // leads here, CLOSE here ends it. Each card is tagged with the update it came in; only the ones new to this
 // player show, each with a NEW badge. No new cards: no page 2, and page 1 has CLOSE.
-const NEWS_CARDS = [...(XMAS ? XMAS_CARDS.map(u => u.id).concat('lumpCoal').map(id => ({ id, upd: '2026-12-24' })).concat(['pickpocket', 'chipnap', 'grinchSleigh', 'bigHeart'].map(id => ({ id, upd: '2026-12-24c' }))) : []), { id: 'warpPockets3', upd: '2026-12-12c' }, { id: 'jackpotDrop', upd: '2026-12-12b' }, { id: 'bigBoard', upd: '2026-12-12' },
+const NEWS_CARDS = [...(XMAS ? ['sootWall', 'stolenPocket', 'coalBall', 'iceBall', 'thiefBall'].map(id => ({ id, upd: '2026-12-24i' })) : []), ...(XMAS ? XMAS_CARDS.map(u => u.id).concat('lumpCoal').map(id => ({ id, upd: '2026-12-24' })).concat(['pickpocket', 'chipnap', 'grinchSleigh', 'bigHeart'].map(id => ({ id, upd: '2026-12-24c' }))) : []), { id: 'warpPockets3', upd: '2026-12-12c' }, { id: 'jackpotDrop', upd: '2026-12-12b' }, { id: 'bigBoard', upd: '2026-12-12' },
   { id: 'secondLife', upd: '2026-12-12' }, { id: 'gemRefill', upd: '2026-12-12' }].filter(c => isNewToPlayer(c.upd)).slice(0, 5).map(c => ({ id: c.id, isNew: true }));   // 5 fit in the box
 let newsPage = 0;
 function newsAdvance() { if (newsPage === 0 && NEWS_CARDS.length) newsPage = 1; else closeNews(); }
@@ -3298,6 +3299,16 @@ function drawIcon(u, x, y) {
     if (kind === 'clone') { drawChip(x - 22, y + 10, C.teal, '', 0.9, 0, 8); drawChip(x + 22, y - 10, C.teal, '', 0.9, 0, 8); }
   } else if (id === 'lumpCoal') {
     drawGrinch(x, y + 6, 0.98); drawCoalLump(x + 50, y + 46, 1.5);
+  } else if (id === 'sootWall') {
+    drawGrinch(x, y + 2, 0.95); drawSootWall({ x1: x + 6, y1: y + 56, x2: x + 60, y2: y + 20 });
+  } else if (id === 'stolenPocket') {
+    ctx.fillStyle = '#3f6b1c'; rrect(x - 52, y + 24, 104, 34, 8); ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = '#8fd14a'; ctx.stroke(); text('STOLEN', x, y + 42, 22, '#ffffff', 'center', '900');
+    drawGrinch(x - 12, y - 8, 0.72); drawLoot(x + 38, y + 8, 1.05);
+  } else if (id.endsWith('Ball') && BAD_BALLS[id.slice(0, -4)]) {
+    const kind = id.slice(0, -4); drawChip(x, y + 2, '#4f8424', '', 1, 0, 40);
+    ctx.fillStyle = '#06121f'; ctx.strokeStyle = '#8fd14a'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(x + 36, y - 32, 25, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    if (kind === 'coal') drawCoalLump(x + 36, y - 32, 1.25); else if (kind === 'ice') drawFlake(x + 36, y - 32, 16); else if (kind === 'thief') drawLoot(x + 36, y - 30, 1.05);
+    else drawSootWall({ x1: x + 25, y1: y - 24, x2: x + 47, y2: y - 40 });
   } else if (id === 'pickpocket') {
     drawGrinch(x - 8, y + 6, 0.9); drawLoot(x + 46, y + 42, 1.25);
   } else if (id === 'chipnap') {
@@ -3363,7 +3374,16 @@ const PICKPOCKET = { id: 'pickpocket', r: 0, name: 'Pickpocket', desc: 'He robs 
 const CHIPNAP = { id: 'chipnap', r: 0, name: 'Chip Thief', desc: 'He hides one of your chips behind a peg. Hit it to win it back, plus one more.' };
 const GSLEIGH = { id: 'grinchSleigh', r: 0, name: "Grinch's Sleigh", desc: 'He drops 3 snowballs that freeze your pegs. The second hit thaws one.' };
 const HEART = { id: 'bigHeart', r: 0, name: 'A Change of Heart', desc: 'He gives back what he took, and you still get a present.' };
-const TRICKS = [COAL, PICKPOCKET, CHIPNAP, GSLEIGH], HEART_ODDS = 0.15;
+// Soot Wall hides in the presents too, once there is a wall on the board (user, 2026-12-24). The rest are cards to look up only: what he does
+// in the Death Match, on his walk and from his sleigh.
+const SOOTW = { id: 'sootWall', r: 0, name: 'Soot Wall', desc: 'One of your walls turns to soot. Chips that hit it go black and lose points.' };
+const DM_TRICKS = [
+  { id: 'stolenPocket', r: 0, name: 'Stolen Pocket', desc: 'He takes a pocket for the round. Chips that land there pay him, not you.' },
+  { id: 'coalBall', r: 0, name: 'Coal Ball', desc: 'Dropped from his sleigh. The first peg it hits turns to coal.' },
+  { id: 'sootBall', r: 0, name: 'Soot Ball', desc: 'Dropped from his sleigh. The first wall it hits turns to soot.' },
+  { id: 'iceBall', r: 0, name: 'Ice Ball', desc: 'Dropped from his sleigh. Freezes the first peg it hits and two beside it.' },
+  { id: 'thiefBall', r: 0, name: 'Thief Ball', desc: 'Dropped from his sleigh. Steals the pocket it lands in.' }];
+const TRICKS = [COAL, PICKPOCKET, CHIPNAP, GSLEIGH, SOOTW], HEART_ODDS = 0.15;
 const isTrick = u => u === HEART || TRICKS.includes(u);
 let trickNext = null, trick = null, lastTrick = null, coalAt = {}, grin = null;   // coalAt: the one round he shows up in, per level; trickNext: for the coming round; trick: this round's; grin: he pops up to laugh
 let grinTook = 0, heartCash = 0;   // what he has taken this game; what he gives back at the start of the next round
@@ -3373,10 +3393,10 @@ function hideCoal() {
   const lv = lvlOf(level);
   if (!coalAt[lv]) coalAt[lv] = lv === 1 ? 2 + ((Math.random() * 3) | 0) : 1 + ((Math.random() * 4) | 0);   // no presents come before round 1 of level 1
   if (rndOf(level) !== coalAt[lv]) return;
-  const list = TRICKS.filter(u => u !== lastTrick);
+  const list = TRICKS.filter(u => u !== lastTrick && (u !== SOOTW || sticks.length));
   offers[(Math.random() * offers.length) | 0] = Math.random() < HEART_ODDS ? HEART : list[(Math.random() * list.length) | 0]; sfx.grinch(5);
 }
-const TRICK_SAYS = { lumpCoal: `Dodge the coal peg: a black chip loses its pocket's money`, pickpocket: 'He is after a pocket! Hit him twice and the loot pays double',
+const TRICK_SAYS = { sootWall: 'Dodge the soot wall: a black chip loses its pocket\'s money', lumpCoal: `Dodge the coal peg: a black chip loses its pocket's money`, pickpocket: 'He is after a pocket! Hit him twice and the loot pays double',
   chipnap: 'He hid one of your chips! Hit the glowing peg to win it back, plus one more', grinchSleigh: 'Here come snowballs! Hit a frozen peg twice to thaw it' };
 function takeTrick(u) {
   headNote = '';
@@ -3477,9 +3497,10 @@ function hitSoot(w, b) {   // Santa's gift balls clean it; every other chip goes
 }
 function layTrick() {   // from startLevel, once the stack is ready
   clearTricks(); let u = trickNext; trickNext = null; if (!u) return;
-  if (u === CHIPNAP && stack.length < 2) u = COAL;
+  if ((u === CHIPNAP && stack.length < 2) || (u === SOOTW && !sticks.length)) u = COAL;
   trick = { id: u.id, t: 0 };
   if (u === COAL) for (const p of trickPegs(2, 10).slice(0, COAL_PEGS)) { p.coal = true; p.flash = 1; }
+  if (u === SOOTW) { const w = sticks[(Math.random() * sticks.length) | 0]; w.soot = true; w.flash = 1; }
   if (u === PICKPOCKET) { const top = slots.filter(q => !q.steal && !q.warp).sort((a, b) => b.v - a.v).slice(0, 3); trick.slot = top[(Math.random() * top.length) | 0]; if (!trick.slot) trick = null; }
   if (u === CHIPNAP) {
     const p = trickPegs(3, 9)[0], i = Math.max(0, stack.lastIndexOf('normal')); if (!p) { trick = null; return; }
@@ -3989,7 +4010,7 @@ const HEART_RAR = { stars: '♥  ♥  ♥', name: 'A SURPRISE', color: '#ff7aa8'
 const COAL_RAR = { stars: '!  !  !', name: 'WATCH OUT', color: '#8fd14a', bg: '#26331a' };
 const RARITY_BAD = { stars: '!  !  !', name: 'WATCH OUT', color: STEAL_RED, bg: '#4a0812' };
 function drawCard(u, x, y, hov, i) {   // i < 0: no "press N" line (the card list)
-    const rar = RARITY[u.r] || (u === HEART ? HEART_RAR : isTrick(u) ? COAL_RAR : RARITY_BAD);
+    const rar = RARITY[u.r] || (u === HEART ? HEART_RAR : isTrick(u) || DM_TRICKS.includes(u) ? COAL_RAR : RARITY_BAD);
     rrect(x, y, CARD_W, CARD_H, 26);
     const g = ctx.createLinearGradient(0, y, 0, y + CARD_H);
     g.addColorStop(0, u.xmas ? '#8c1522' : rar.bg); g.addColorStop(1, u.xmas ? '#0c3b2a' : '#071722');   // Christmas cards: red to green
@@ -4007,7 +4028,7 @@ function drawCard(u, x, y, hov, i) {   // i < 0: no "press N" line (the card lis
     drawIcon(u, x + CARD_W / 2, y + 148);
     fitText(cardName(u), x + CARD_W / 2, y + 260, 36, CARD_W - 30, '#ffffff', 'center', '900');
     wrap(cardDesc(u), x + CARD_W / 2, y + 305, 22, CARD_W - 44, 'rgba(255,255,255,0.82)', 29);
-    const how = u.id === 'stealer' ? 'happens by itself' : u === HEART ? 'a gift from him' : isTrick(u) ? 'lasts one round' : u.id === 'jackpotDrop' ? 'play it now' : u.place ? (u.count ? `you place ${u.count}` : 'you place it') : 'added now';
+    const how = u.id === 'stealer' ? 'happens by itself' : u === HEART ? 'a gift from him' : isTrick(u) || DM_TRICKS.includes(u) ? 'lasts one round' : u.id === 'jackpotDrop' ? 'play it now' : u.place ? (u.count ? `you place ${u.count}` : 'you place it') : 'added now';
     text(how, x + CARD_W / 2, y + CARD_H - 50, 20, u.id === 'stealer' ? STEAL_RED : u.place ? C.gold : C.teal, 'center', '800');
     if (!LITE && i >= 0) text(`press ${i + 1}`, x + CARD_W / 2, y + CARD_H - 22, 18, 'rgba(255,255,255,0.45)', 'center', '600');
 }
@@ -4287,7 +4308,7 @@ const onPerk = id => PERK_LEVELS.some(l => l.some(p => p.id === id));
 const CATALOG = UPGRADES.filter(u => !RESTING.has(u.id) || onPerk(u.id)).sort((a, b) => a.r - b.r).map(u => ({ u, tag: u.xmas ? 'UNTIL DECEMBER 26' : RESTING.has(u.id) ? 'PERK WHEEL ONLY' : onPerk(u.id) ? 'ALSO ON THE PERK WHEEL' : '' }))
   .concat(WHEEL.map(u => ({ u, tag: onPerk(u.id) ? 'DEATH MATCH + PERK WHEEL' : 'DEATH MATCH WHEEL ONLY' })),
     Object.values(DAILY).filter(u => u !== upgradeById[u.id] && u.name !== upgradeById[u.id].name).map(u => ({ u, tag: 'DEATH MATCH WHEEL ONLY' })),
-    [{ u: JACKPOT_DROP, tag: 'PERK WHEEL LEVEL 3 ONLY' }], XMAS ? [...TRICKS, HEART].map(u => ({ u, tag: u === HEART ? 'A RARE SURPRISE' : 'HIDES IN THE PRESENTS' })) : []);
+    [{ u: JACKPOT_DROP, tag: 'PERK WHEEL LEVEL 3 ONLY' }], XMAS ? [...TRICKS, ...DM_TRICKS, HEART].map(u => ({ u, tag: u === HEART ? 'A RARE SURPRISE' : DM_TRICKS.includes(u) ? 'DEATH MATCH ONLY' : 'HIDES IN THE PRESENTS' })) : []);
 const CAT_PER = 10, CAT_K = 0.7;
 let catPage = 0;
 const catPages = () => Math.ceil(CATALOG.length / CAT_PER);
