@@ -313,9 +313,10 @@ let state = 'title';   // title | upgrade | wheel | place | play | over | news
 // 'YYYY-MM-DD' + letter form. With no saved id, or nothing newer than it, the newest update shows, so the box is never empty.
 // The box scrolls (user, 2026-12-12): mouse wheel, the scroll bar on the right (drag it or click the track), arrow keys.
 // What goes in it (user, 2026-12-12): new features and bug fixes only, never looks-only (cosmetic) changes.
-const NEWS_ID = XMAS ? '2026-12-24d' : '2026-12-17c';   // the Christmas lines only show while Christmas is on
+const NEWS_ID = XMAS ? '2026-12-24e' : '2026-12-17c';   // the Christmas lines only show while Christmas is on
 const NEWS_ALL = [
   ...(XMAS ? [
+    ['GRINCH TRAP', 'New in the Gem Shop: it catches the first dirty trick you open each game, and you get three new presents.', '2026-12-24e'],
     ['THE GRINCH STOLE YOUR SCORES', 'His name is on your leaderboard! Every new level you clear wins a score back, and the rest return on December 27.', '2026-12-24d'],
     ['THE GRINCH HAS NEW TRICKS', 'He can rob a pocket, hide one of your chips or freeze your pegs. Each one can be beaten.', '2026-12-24c'],
     ['A CHANGE OF HEART', 'Once in a while the Grinch turns nice: he gives back what he took and lets you open another present.', '2026-12-24c'],
@@ -426,18 +427,25 @@ const loadJSON = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ||
 // Gem shop (user, 2026-12-10): perks bought with gems, kept between games until a game ends with no continue
 // possible (user, 2026-12-13: then every perk is taken away, gems kept; see endLevel). Bought at a game over, they
 // also count for that run if you continue (user, 2026-12-11: Extra Chip seemed to do nothing after a continue).
+const TRAP_COST = 35;
 const SHOP = [
   { id: 'chip', name: 'Extra Chip', desc: 'One more chip in your stack, every round.', costs: [30, 60, 120] },
-  { id: 'reroll', name: 'Extra Reroll', desc: XMAS ? 'Open one more present on every upgrade pick.' : 'One more free NEW CARDS on every upgrade pick.', costs: [20, 50] },
+  { id: 'reroll', name: XMAS ? 'Extra Present' : 'Extra Reroll', desc: XMAS ? 'Open one more present on every upgrade pick.' : 'One more free NEW CARDS on every upgrade pick.', costs: [20, 50] },
   { id: 'golden', name: 'Golden Start', desc: 'A golden chip in your stack from round 1.', costs: [40] },
   { id: 'gold', name: 'Gold Start', desc: 'One more gold peg on the board on every drop.', costs: [25, 60] },
-  { id: 'lucky', name: 'Lucky Cards', desc: 'Very rare and better cards turn up more often.', costs: [40, 100] },
+  { id: 'lucky', name: 'Lucky Cards', desc: XMAS ? 'Better cards in the presents after each round, not the opening one.' : 'Very rare and better cards turn up more often.', costs: [40, 100] },
+  // Grinch Trap (user, 2026-12-24), Christmas only: catches the first dirty trick you open in a game (never his Change of Heart) and
+  // deals three new presents. One still owned after Christmas is refunded (see refundTrap).
+  ...(XMAS ? [{ id: 'trap', name: 'Grinch Trap', desc: 'Catches the first dirty trick you open each game, and you pick from three new presents.', costs: [TRAP_COST] }] : []),
 ];
 let owned = loadJSON('pegdrop.shop', {});
 // The Stealer Shield went with the Point Stealer (2026-12-12): its 30 gems are given back, once
 if (owned.shield) { delete owned.shield; localStorage.setItem('pegdrop.shop', JSON.stringify(owned)); addGems(30); }
 const perk = id => owned[id] || 0;
 let shopFlashI = -1, shopFlashT = -9, shopWiped = false;   // shopWiped: this game over took the perks away
+let trapUsed = false;   // one catch a game
+const trapSet = () => XMAS && perk('trap') > 0 && !trapUsed;
+function refundTrap() { if (XMAS || !owned.trap) return; delete owned.trap; localStorage.setItem('pegdrop.shop', JSON.stringify(owned)); addGems(TRAP_COST); }
 function resetShop() { owned = {}; localStorage.setItem('pegdrop.shop', '{}'); shopWiped = true; }
 function buyPerk(i) {
   const it = SHOP[i]; if (!it) return;
@@ -600,7 +608,7 @@ function slotValue(s) {
 
 function newRun() {
   for (const p of pegs) { p.base = 'normal'; p.type = 'normal'; p.used = false; p.removed = false; p.opened = false; p.santa = null; }
-  sleighs = 0; sleigh = null; trickNext = null; heartCash = grinTook = 0; lastTrick = null; clearTricks(); coalAt = {}; grin = null; wonNote = null;
+  sleighs = 0; sleigh = null; trickNext = null; heartCash = grinTook = 0; lastTrick = null; clearTricks(); coalAt = {}; grin = null; wonNote = null; trapUsed = false;
   for (const h of holes) h.stick = null;
   sticks = [];
   slots = makeSlots();
@@ -1311,6 +1319,7 @@ if (XMAS) {
   Object.assign(sfx, XMAS_SFX, {
     giftShake() { for (let i = 0; i < 7; i++) noise(0.05, 0.05 + i * 0.012, i * 0.1, 900 + i * 120, 1.2); jingle(6, 0.06, 0.05, 0.1); },
     grinch(n) { for (let i = 0; i < n; i++) { tone(cn(-17 - i * 0.7), 0.11, 'sawtooth', 0.075, i * 0.14, 0.72); noise(0.07, 0.05, i * 0.14, 700, 1.4); } },   // ha ha ha
+    trap() { noise(0.05, 0.35, 0, 1400, 3); tone(140, 0.2, 'sine', 0.3, 0, 0.5); [7, 12, 16, 19].forEach((n, i) => bell(nf(n), 0.08, 0.35 + i * 0.09)); },
     ice() { noise(0.06, 0.12, 0, 5200, 3); tone(nf(26), 0.12, 'triangle', 0.06); tone(nf(31), 0.14, 'sine', 0.05, 0.03); },
     coal() { noise(0.12, 0.16, 0, 420, 0.8, 'lowpass'); tone(cn(-22), 0.2, 'sine', 0.14, 0, 0.6); },
     wheelTick() { jingle(1, 0.06); musicBox(24, 0.035, 0, 0.15); },
@@ -1660,7 +1669,7 @@ addEventListener('keydown', e => {
   else if (e.code === 'KeyL') { audioOn(); state === 'board' ? closeBoard() : openBoard(); }
   else if (state === 'settings' && e.code === 'KeyH') { audioOn(); openTut(); }
   else if (state === 'tut' && (e.code === 'Escape' || e.code === 'KeyB')) tutDone();
-  else if (state === 'shop' && /^Digit[1-5]$/.test(e.code)) { audioOn(); buyPerk(+e.code.slice(5) - 1); }
+  else if (state === 'shop' && /^Digit[1-6]$/.test(e.code)) { audioOn(); buyPerk(+e.code.slice(5) - 1); }
   else if ((state === 'shop' || state === 'cards') && (e.code === 'KeyB' || e.code === 'Backspace')) closeScreen();
   else if (state === 'board' && (e.code === 'KeyB' || e.code === 'Backspace')) closeBoard();
   else if (state === 'cards' && e.code === 'ArrowLeft') catPage = Math.max(0, catPage - 1);
@@ -3570,7 +3579,11 @@ function pickPresent(i) {
   if (time - upgradeAt < CARD_LOCK || pres.open >= 0 || pres.gone.includes(i) || !offers[i]) return;
   pres.open = i; pres.at = time; pres.popped = false; (sfx.giftShake || sfx.card)();
 }
-function takePresent() { if (!giftShown()) return; if (isTrick(offers[pres.open])) { sfx.card(); takeTrick(offers[pres.open]); } else takeUpgrade(offers[pres.open]); }
+function takePresent() {
+  if (!giftShown()) return;
+  if (pres.trapped) { sfx.card(); offers = pickOffers(); newPresents(); pres.fresh = true; return; }   // the Grinch Trap got him
+  if (isTrick(offers[pres.open])) { sfx.card(); takeTrick(offers[pres.open]); } else takeUpgrade(offers[pres.open]);
+}
 function openAnother() {
   if (!giftShown() || rerolls <= 0 || isTrick(offers[pres.open])) return;   // his tricks can't be given back
   rerolls--; pres.gone.push(pres.open); pres.open = -1; sfx.card();
@@ -3582,7 +3595,10 @@ function openAnother() {
 function giftStep() {
   if (pres.open < 0 || pres.popped || time - pres.at < GIFT_SHAKE) return;
   pres.popped = true; const u = offers[pres.open];
-  if (isTrick(u) && u !== HEART) { sfx.grinch(8); return; } sfx.present(); if (u.r >= 3 || u === HEART) sfx.big();
+  if (isTrick(u) && u !== HEART) {
+    if (trapSet()) { trapUsed = pres.trapped = true; sfx.trap(); } else sfx.grinch(8);
+    return;
+  } sfx.present(); if (u.r >= 3 || u === HEART) sfx.big();
 }
 const easeBack = u => { u = Math.max(0, Math.min(1, u)); return 1 + 2.7 * Math.pow(u - 1, 3) + 1.7 * Math.pow(u - 1, 2); };
 // one big present; every one looks the same. lift: 0 closed, 1 the lid has flown off
@@ -3684,6 +3700,14 @@ function clearedLine(y = 187) {
   if (g) { drawGemIcon(x + 15, y, 15); text(g, x + 40, y + 1, 34, '#8fe9ff', 'left', '900'); x += wg; }
   text(n, x, y + 1, 26, 'rgba(255,255,255,0.75)', 'left', '700'); text(m, x + wn, y, 38, '#ffffff', 'left', '900');
 }
+function drawTrap(x, y, t) {   // a candy cane cage drops over him, and he is not amused
+  const q = Math.max(0, Math.min(1, t / 0.18)), top = y - 68 - 420 * (1 - q), w = 74;
+  if (q >= 1) { ctx.beginPath(); ctx.arc(x, y, 71, 0, Math.PI * 2); ctx.fillStyle = '#1b2a12'; ctx.fill(); drawGrinch(x + (t < 0.7 ? Math.sin(time * 60) * 4 : 0), y + 8, 0.9, true); }
+  if (t <= 0) return;
+  for (let i = 0; i < 5; i++) { rrect(x - w + i * w / 2 - 2.5, top + 6, 5, 134, 2); ctx.fillStyle = i % 2 ? '#ffffff' : '#ff5a67'; ctx.fill(); }
+  for (const b of [top, top + 134]) { rrect(x - w - 10, b, 2 * w + 20, 15, 7); ctx.fillStyle = '#d99a24'; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = '#fff0b8'; ctx.stroke(); }
+  ctx.lineWidth = 6; ctx.strokeStyle = '#ffd76a'; ctx.beginPath(); ctx.arc(x, top, 10, Math.PI, 0); ctx.stroke();
+}
 function drawPresents() {
   ctx.fillStyle = 'rgba(3,10,18,0.8)'; ctx.fillRect(0, 0, W, H); xmasBackdrop();
   if (pres.open >= 0) giftRays(offers[pres.open], time - pres.at);
@@ -3692,7 +3716,7 @@ function drawPresents() {
   const mid = CARD_Y + CARD_H / 2 + 10, px = i => cardX(i) + CARD_W / 2, open = pres.open, t = time - pres.at, locked = time - upgradeAt < CARD_LOCK;
   if (open < 0) {
     const grinch = offers.some((u, i) => isTrick(u) && !pres.gone.includes(i));
-    fitText(grinch ? 'HA HA! ONE OF THESE HIDES A DIRTY TRICK!' : pres.heart ? 'A PRESENT FROM THE GRINCH!' : pres.gone.length ? 'PICK ANOTHER PRESENT!' : 'PICK A PRESENT!', CX, 250, 46 + 2 * Math.sin(time * 4), 900, grinch ? '#b9e87c' : '#ffffff', 'center', '900', 20);
+    fitText(grinch ? 'HA HA! ONE OF THESE HIDES A DIRTY TRICK!' : pres.heart ? 'A PRESENT FROM THE GRINCH!' : pres.fresh ? 'THREE NEW PRESENTS!' : pres.gone.length ? 'PICK ANOTHER PRESENT!' : 'PICK A PRESENT!', CX, 250, 46 + 2 * Math.sin(time * 4), 900, grinch ? '#b9e87c' : '#ffffff', 'center', '900', 20);
     if (grinch) { const up = easeBack((time - upgradeAt - 0.4) / 0.5); if (up > 0) { drawGrinch(1545, 300 + 60 * (1 - up), 1.35 * up); } }
     offers.forEach((u, i) => {
       if (pres.gone.includes(i)) { ctx.globalAlpha = 0.45; drawBigPresent(px(i), mid, 1, 0, 1); ctx.globalAlpha = 1; text('ALREADY OPENED', px(i), mid + 150, 20, 'rgba(255,255,255,0.5)', 'center', '800'); return; }
@@ -3706,11 +3730,11 @@ function drawPresents() {
       const can = gems >= PERK_COST[0];
       text('or leave them wrapped and', CX, RR_Y - 58, 22, 'rgba(255,255,255,0.6)', 'center', '700');
       button('spin', can ? 'SPIN THE PERK WHEEL  (press W)' : `PERK WHEEL: NEEDS ${PERK_COST[0]} GEMS`, CX - 220, RR_Y - 30, 440, RR_H, C.gold, !locked && can, 27);
-      drawWonNote(RR_Y + 76);
+      if (grinch && trapSet()) text('Your Grinch Trap is set!', CX, RR_Y + 76, 28, '#ffe9a0', 'center', '900'); else drawWonNote(RR_Y + 76);
     }
     return;
   }
-  const u = offers[open], coal = isTrick(u), heart = u === HEART, rar = giftRar(u), last = rerolls <= 0 || coal, shown = t >= GIFT_SHOWN;
+  const u = offers[open], coal = isTrick(u), heart = u === HEART, trapped = pres.trapped, rar = giftRar(u), last = rerolls <= 0 || coal, shown = t >= GIFT_SHOWN;
   // the other two wait at the sides; with no picks left they show what you missed
   [0, 1, 2].filter(i => i !== open && offers[i]).forEach((i, s) => {
     const x = s ? cardX(2) + CARD_W / 2 + 40 : cardX(0) + CARD_W / 2 - 40, seen = pres.gone.includes(i);
@@ -3722,10 +3746,11 @@ function drawPresents() {
   });
   giftOpening(u, t, px(open), mid, shown && cardAt(mx, my) === 1);
   if (t < GIFT_SHAKE) return;
-  text(heart ? 'HIS HEART GREW THREE SIZES!' : coal ? 'HA HA HA!' : u.r >= 5 ? 'LEGENDARY!' : u.r >= 3 ? 'WHAT A GIFT!' : 'YOU GOT', CX, 244, 40, u.r >= 3 || coal ? rar.color : '#ffffff', 'center', '900', 18);
+  if (trapped) drawTrap(CX, mid - CARD_H / 2 + 148, t - GIFT_SHAKE - 0.35);
+  text(trapped ? 'SNAP! YOU CAUGHT THE GRINCH!' : heart ? 'HIS HEART GREW THREE SIZES!' : coal ? 'HA HA HA!' : u.r >= 5 ? 'LEGENDARY!' : u.r >= 3 ? 'WHAT A GIFT!' : 'YOU GOT', CX, 244, 40, trapped ? '#ffe9a0' : u.r >= 3 || coal ? rar.color : '#ffffff', 'center', '900', 18);
   if (!shown) return;
-  button('giftTake', (heart ? 'I\'M SORRY!' : coal ? 'OH NO!' : u.place ? 'PLACE IT' : 'TAKE IT') + (LITE ? '' : '  (press Space)'), last ? CX - 190 : CX - 420, RR_Y - 30, 380, RR_H, C.gold, true, 27);
-  if (coal) text(heart ? `He gives you ${money(heartAmt())}, and you still get a present` : 'His tricks can\'t be given back. Good luck!', CX, RR_Y + 62, 22, heart ? '#ffd3e2' : '#b9e87c', 'center', '700');
+  button('giftTake', (trapped ? 'NEW PRESENTS!' : heart ? 'I\'M SORRY!' : coal ? 'OH NO!' : u.place ? 'PLACE IT' : 'TAKE IT') + (LITE ? '' : '  (press Space)'), last ? CX - 190 : CX - 420, RR_Y - 30, 380, RR_H, C.gold, true, 27);
+  if (coal) text(trapped ? 'His trick is cancelled. Pick from three new presents' : heart ? `He gives you ${money(heartAmt())}, and you still get a present` : 'His tricks can\'t be given back. Good luck!', CX, RR_Y + 62, 22, trapped ? '#ffe9a0' : heart ? '#ffd3e2' : '#b9e87c', 'center', '700');
   if (!last) {
     button('giftSwap', `OPEN ANOTHER${rerolls > 1 ? ' x' + rerolls : ''}  (press R)`, CX + 40, RR_Y - 30, 380, RR_H, C.teal, true, 27);
     text('Open another and you give this one up for good', CX, RR_Y + 62, 22, 'rgba(255,255,255,0.65)', 'center', '700');
@@ -4043,7 +4068,7 @@ function drawShop() {
       ctx.fillStyle = k < lvl ? C.gold : 'rgba(255,255,255,0.12)'; ctx.fill();
       ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(255,197,61,0.7)'; ctx.stroke();
     }
-    if (max) text(it.costs.length > 1 ? 'MAXED OUT' : 'OWNED', x + SH_W / 2, yy + 226, 30, C.gold, 'center', '900', 10);
+    if (max) text(it.costs.length > 1 ? 'MAXED OUT' : it.id === 'trap' && trapUsed && RUN_STATES.includes(shopFrom) ? 'USED THIS GAME' : 'OWNED', x + SH_W / 2, yy + 226, 30, C.gold, 'center', '900', 10);
     else {
       drawGemIcon(x + SH_W / 2 - 52, yy + 228, 17);
       text(String(cost), x + SH_W / 2 - 26, yy + 228, 34, can ? '#ffffff' : 'rgba(255,255,255,0.4)', 'left', '900');
@@ -4347,5 +4372,6 @@ function drawFrame(now) {
 slots = makeSlots();
 // once a day on the website; every time in the Windows copy (user, 2026-12-24)
 if (XMAS && (XMAS_FORCED || (window.chrome && chrome.webview) || localStorage.getItem('pegdrop.xmasHello') !== helloDay())) state = 'hello';
-else if (scoresBack()) state = 'hello';   // the Grinch gives the scores back
+refundTrap();
+if (scoresBack()) state = 'hello';   // the Grinch gives the scores back
 requestAnimationFrame(frame);
