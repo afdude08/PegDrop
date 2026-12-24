@@ -15,7 +15,7 @@ if (LITE) Object.defineProperty(mainCtx, 'shadowBlur', { get: () => 0, set: () =
 const portrait = () => LITE && innerHeight > innerWidth;   // an upright phone: ask to turn it sideways
 
 // Christmas (user, 2026-12-23): from midnight on December 24 to the end of December 26, by the player's own clock, the
-// game gets a snowy board, Christmas sounds, three Christmas cards and a gift of 25 gems. Then it goes back by itself.
+// game gets a snowy board, Christmas sounds, Christmas cards and a present to open at the start of every game. Then it goes back by itself.
 // To see it on any other day: index.html?xmas, or PegDrop.exe --christmas
 const xmasDay = () => { const d = new Date(); return d.getMonth() === 11 && d.getDate() >= 24 && d.getDate() <= 26; };
 const XMAS_FORCED = !!window.PEGDROP_XMAS || new URLSearchParams(location.search).has('xmas');
@@ -211,14 +211,14 @@ const UPGRADES = [
   { id: 'multPocket', r: 3, name: 'Multiplier Pocket', desc: 'The first 10 chips a round that land here add +2 to the round multiplier.', place: 'slot' },
   // other
   { id: 'goldRush', r: 2, name: 'Gold Rush', desc: 'Place three gold pegs that stay for good. Each one doubles a chip.', place: 'peg', count: 3 },   // you pick the pegs (user, 2026-12-17; was 3 more random gold pegs every drop)
-  { id: 'bigMult', r: 5, name: 'Mega Multiplier', desc: 'One gold peg hit now makes a chip x16 straight away.' },
+  // Mega Multiplier (a gold peg made a chip x16 at once) was taken out for good (user, 2026-12-24)
 ];
 // Christmas cards (user, 2026-12-23): only in the draft while XMAS is on, and twice as likely as other cards of their
 // rarity, since they are only here for three days
 const XMAS_CARDS = [
   { id: 'presentPeg', r: 2, w: 2, xmas: true, name: 'Present Peg', desc: 'The first chip to hit it each round unwraps cash, an extra chip, a clone or x2.', place: 'peg' },
   { id: 'starPeg', r: 2, w: 2, xmas: true, name: 'Star Peg', desc: 'A chip that touches this tree pays double in the pocket it lands in.', place: 'peg' },
-  { id: 'santaSleigh', r: 3, w: 2, xmas: true, name: "Santa's Sleigh", desc: 'Once a round, Santa flies over and drops 3 free chips on your board.' },
+  { id: 'santaSleigh', r: 4, w: 2, xmas: true, name: "Santa's Sleigh", desc: 'Once a round, Santa drops 3 free balls, each with a random power.' },
   // Replaces the three Pocket + cards at Christmas (user, 2026-12-23): 20% of upgradeBase() for the round, never less than $25,000
   { id: 'pocketPresent', r: 2, xmas: true, name: 'Pocket Present', desc: 'A pocket pays more for good. The amount is sized to the round.', place: 'slot', bonus: 25000, share: 0.20 },
 ];
@@ -313,19 +313,20 @@ let state = 'title';   // title | upgrade | wheel | place | play | over | news
 // 'YYYY-MM-DD' + letter form. With no saved id, or nothing newer than it, the newest update shows, so the box is never empty.
 // The box scrolls (user, 2026-12-12): mouse wheel, the scroll bar on the right (drag it or click the track), arrow keys.
 // What goes in it (user, 2026-12-12): new features and bug fixes only, never looks-only (cosmetic) changes.
-const NEWS_ID = XMAS ? '2026-12-24' : '2026-12-17c';   // the Christmas lines only show while Christmas is on
+const NEWS_ID = XMAS ? '2026-12-24b' : '2026-12-17c';   // the Christmas lines only show while Christmas is on
 const NEWS_ALL = [
   ...(XMAS ? [
+    ['A PRESENT TO START EVERY GAME', 'Open it for a power-up card, rare to legendary, or 25 gems. It takes the place of the starting kit.', '2026-12-24b'],
+    ["SANTA'S GIFT BALLS", 'His balls have powers now: clone, gold, star, warp, cracker or Midas. Pegs he changes last all level, and he smashes coal.', '2026-12-24b'],
     ['CHRISTMAS IS HERE', 'Four Christmas cards join the game until the end of December 26. They count on the leaderboard too.', '2026-12-24'],
     ['THREE PRESENTS', 'After each round, open one of three presents to see your card, or spin the Perk Wheel instead.', '2026-12-24'],
     ["STOCKING STUFFER AND SANTA'S SACK", 'These replace Bonanza and Mega Bonanza, and they pay more: a Stocking Stuffer starts at $25K to $125K a pocket.', '2026-12-24'],
     ['THE GRINCH', 'Once a level he hides coal in a present. Open it and a coal peg turns chips black: their pocket is taken away.', '2026-12-24'],
     ['PRESENT PEG', 'Place a present on any peg. The first chip to hit it each round unwraps cash, an extra chip, a clone or x2.', '2026-12-24'],
     ['STAR PEG', 'Place a Christmas tree on any peg. A chip that touches it pays double in the pocket it lands in.', '2026-12-24'],
-    ["SANTA'S SLEIGH", 'Once a round, Santa flies over the board and drops 3 free chips.', '2026-12-24'],
+    ["SANTA'S SLEIGH", 'Once a round, Santa flies over the board and drops 3 free balls.', '2026-12-24'],
     ['POCKET PRESENT', 'One card in place of the three Pocket + cards. A pocket pays more for good, sized to the round.', '2026-12-24'],
     ['WALL PACK', 'Now a common card. Add up to three walls, swap a wall or take one off, and press DONE to stop early.', '2026-12-24'],
-    ['A GIFT FOR YOU', 'Open your Christmas gift on the title screen for 25 free gems.', '2026-12-24'],
     ['CAROL PEGS', 'Every bounce plays the next note of a Christmas carol.', '2026-12-24'],
   ] : []),
   ['DOUBLE POCKET STACKS', 'Double Pocket works on any pocket again, even one you already doubled. Each one doubles it again.', '2026-12-17c'],
@@ -373,7 +374,7 @@ const NEWS_ALL = [
   ['NO MORE STUCK CHIPS', 'The side walls\' teeth are smaller, so chips no longer get stuck next to a wall on the edge.', '2026-12-12'],
 ];
 const newsSeen = localStorage.getItem('pegdrop.news') || '';
-const isNewToPlayer = id => newsSeen && NEWS_ID > newsSeen ? id > newsSeen : id === NEWS_ID;
+const isNewToPlayer = id => newsSeen && NEWS_ID > newsSeen ? id > newsSeen : XMAS ? id >= '2026-12-24' : id === NEWS_ID;   // at Christmas, all its lines
 const NEWS = NEWS_ALL.filter(n => isNewToPlayer(n[2]));
 // Page 2 of the box (user, 2026-12-12): the newest cards, as they look on the All Cards screen. NEXT on page 1
 // leads here, CLOSE here ends it. Each card is tagged with the update it came in; only the ones new to this
@@ -399,7 +400,7 @@ function newsBar() {   // the scroll bar's track and thumb, in screen units
 }
 let level = 1, goal = 0, roundScore = 0, total = 0, chipsLeft = 0, chipsPerLevel = START_CHIPS;
 let stack = [], specials = [], roundMult = 1, lastScore = 0, lastGoal = 0;
-let goldCount = GOLD_START, rerolls = 0, hoverReroll = false, maxMult = 8, goalHit = false, bestDrop = 0, runBestDrop = 0;
+let goldCount = GOLD_START, rerolls = 0, hoverReroll = false, goalHit = false, bestDrop = 0, runBestDrop = 0;
 let jpUsed = false;   // Jackpot Slots played this run (once per run); its own flag, as 'taken' only holds board upgrades
 let slots = [], taken = {}, offers = [], placing = null, hoverCard = -1, hoverTarget = null;
 let chips = [], popups = [], parts = [], ripples = [], banner = null;
@@ -416,14 +417,6 @@ let gemFlash = 0;   // the gem counter at the top lights up when gems change
 // Santa's Sleigh: how many of the card you have, and this round's flight (it waits for your first chip)
 let sleighs = 0, sleigh = null;
 const SLEIGH_WAIT = 1, SLEIGH_SPEED = 430;
-// The Christmas gift: 25 gems, once a year for each player, from the title screen
-let giftOpened = false;
-const giftReady = () => XMAS && localStorage.getItem('pegdrop.xmasGift') !== String(new Date().getFullYear());
-function openGift() {
-  if (!giftReady()) return;
-  localStorage.setItem('pegdrop.xmasGift', String(new Date().getFullYear()));
-  giftOpened = true; addGems(25); sfx.present();
-}
 function addGems(n) { gems += n; localStorage.setItem('pegdrop.gems', String(gems)); gemFlash = 1; }
 const loadJSON = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) || d; } catch { return d; } };
 
@@ -583,12 +576,12 @@ function slotValue(s) {
 }
 
 function newRun() {
-  for (const p of pegs) { p.base = 'normal'; p.type = 'normal'; p.used = false; p.removed = false; p.opened = false; }
+  for (const p of pegs) { p.base = 'normal'; p.type = 'normal'; p.used = false; p.removed = false; p.opened = false; p.santa = null; }
   sleighs = 0; sleigh = null; coalNext = coalOn = false; coalAt = {}; grin = null;
   for (const h of holes) h.stick = null;
   sticks = [];
   slots = makeSlots();
-  level = 1; total = 0; chipsPerLevel = START_CHIPS + perk('chip'); goldCount = GOLD_START + perk('gold'); maxMult = 8;
+  level = 1; total = 0; chipsPerLevel = START_CHIPS + perk('chip'); goldCount = GOLD_START + perk('gold');
   runId = Date.now(); runName = playerName; runEntry = null; usedFree = freePlay; overRank = -1;
   taken = {}; jpUsed = false; specials = perk('golden') ? ['golden'] : []; lastPick = null; multBonus = 1; wheel = null; runBestDrop = 0; newBest = false; lastScore = 0; lastGoal = 0; continues = 0; gemsEarned = 0; secondLives = 0; dmWheelNext = false;
   // Starting kit (user, 2026-12-17; guide walls taken out the same day): every run rolls 1 or 2 clone walls and 1 or 2 clone pegs
@@ -596,6 +589,7 @@ function newRun() {
   const two = () => Math.random() < 0.5 ? 1 : 2;
   kit = { clone: two(), pegs: Math.random() < 0.1 ? 3 : two() };
   rearm();
+  if (XMAS) { kit = { clone: 0, pegs: 0 }; kitLeft = []; startLevel(); newStart(); return; }   // no kit at Christmas: a present instead (user, 2026-12-24)
   startLevel();   // round 1 is set up now, and starts once the kit is on the board; upgrades come after each cleared round
   kitLeft = START_KIT.filter(k => kit[k.n]).map(k => ({ ...k, count: kit[k.n] }));
   nextKit();
@@ -620,6 +614,7 @@ function nextKit() {
 // The cards can't be clicked for a moment after they appear, so a click meant for dropping chips
 // doesn't pick one by accident (user asked 2026-12-08). Keys 1-3 work straight away.
 const CARD_LOCK = 0.9;
+const MAX_MULT = 8;   // the most gold pegs can make a chip worth
 let upgradeAt = -9, lastPick = null;
 function openUpgrades() { rearm(); state = 'upgrade'; offers = pickOffers(); rerolls = 1 + perk('reroll'); upgradeAt = time; if (XMAS) { hideCoal(); newPresents(); } }
 function openPerkWheel() {
@@ -663,7 +658,7 @@ function closeBoard() { state = boardFrom; }
 function closeScreen() { state = state === 'shop' ? shopFrom : state === 'cards' ? cardsFrom : screenFrom === 'over' ? 'over' : 'title'; }
 // The Gem Shop opens from the gem counter at the top right too (user, 2026-12-12), mid-game included: it keeps
 // its own way back (shopFrom), and the game waits underneath while it is open.
-const RUN_STATES = ['play', 'place', 'upgrade', 'wheel', 'over'];
+const RUN_STATES = ['play', 'place', 'upgrade', 'wheel', 'over', 'gift'];
 let shopFrom = 'title';
 function canOpenShop() {
   if (['shop', 'name', 'tut', 'news', 'jackpot', 'cards', 'hello'].includes(state)) return false;
@@ -703,13 +698,17 @@ function startLevel() {
 
 // On every drop: special pegs come back and gold and ring pegs are topped up
 function rearm() {
-  for (const p of pegs) { p.used = false; if (p.base !== 'normal') p.type = p.base; }
+  for (const p of pegs) {
+    p.used = false;
+    if (p.santa && (p.santaKey !== santaKey() || p.base !== 'normal' || p.removed)) { if (p.base === 'normal' && !p.removed) p.type = 'normal'; p.santa = null; }   // a new level: Santa's pegs are plain again
+    if (p.base !== 'normal') p.type = p.base; else if (p.santa) p.type = p.santa;
+  }
   for (const s of sticks) s.used = false;
   topUp('gold', goldCount);
   topUp('ring', RING_COUNT);
 }
 function topUp(type, want) {
-  let have = playPegs.filter(p => p.type === type).length;
+  let have = playPegs.filter(p => p.type === type && !p.santa).length;   // Santa's gold pegs are extra
   const pool = playPegs.filter(p => p.type === 'normal' && p.row >= 1 && !p.coal);
   shuffle(pool);
   for (const p of pool) { if (have >= want) break; p.type = type; p.flash = 1; have++; }
@@ -789,14 +788,15 @@ function bouncyPay(b, x, y) {
 function onPegHit(p, b, vn) {
   p.flash = 1;
   bounced(b, vn);
-  if (p.coal) hitCoal(p, b);
+  const plain = p.type === 'normal' && p.base === 'normal' && !p.santa && !p.cap;
+  if (b.gift) giftHit(b, p); else if (p.coal) hitCoal(p, b);
   const rm = rowMult[p.row] || 1;
   if (p.type !== 'bouncy' && vn > 60) bouncePay(b, p.x, p.y, rm * (p.type === 'midas' ? MIDAS_PTS / BOUNCE_PTS : 1), rm > 1 ? C.gold : undefined);
   if (vn > 90) ripples.push({ x: p.x, y: p.y, t: 0, color: p.type === 'star' ? '#fff3a8' : p.type === 'pink' ? C.pink : p.type === 'gold' ? C.gold : p.type === 'bouncy' ? C.violet : '#bff6ff' });
   switch (p.type) {
     case 'gold':
       p.type = 'normal';
-      b.mult = maxMult >= 16 ? 16 : Math.min(b.mult * 2, maxMult);   // Mega Multiplier: one hit is x16 (user, 2026-12-10)
+      b.mult = Math.min(b.mult * 2, MAX_MULT);
       burst(p.x, p.y, C.gold, 24, 380);
       popups.push({ x: p.x, y: p.y - 24, text: 'x' + b.mult, color: C.gold, size: 40, t: 0 });
       sfx.gold(b.mult);
@@ -837,17 +837,18 @@ function onPegHit(p, b, vn) {
     default:
       if (vn > 70) tick(p.row, vn);
   }
+  if (plain && b.gift === 'gold' && b.power > 0) giftGold(b, p);
 }
 // What's in a present: cash (a fifth of the goal table, like a Pocket + card, not multiplied), an extra chip, a clone,
 // or x2 on the chip. One that would do nothing right now (a full board, a chip already at the top multiplier) becomes cash.
 function openPresent(b, p) {
   p.opened = true;
   let what = ['cash', 'chip', 'clone', 'x2'][(Math.random() * 4) | 0], msg;
-  if (what === 'x2' && b.mult >= maxMult || what === 'chip' && freePlay) what = 'cash';
+  if (what === 'x2' && b.mult >= MAX_MULT || what === 'chip' && freePlay) what = 'cash';
   if (what === 'clone' && !cloneFrom(b, p)) what = 'cash';
   if (what === 'chip') { stack.unshift('normal'); chipsLeft = stack.length; msg = '+1 CHIP'; }
   else if (what === 'clone') msg = 'CLONE!';
-  else if (what === 'x2') { b.mult = Math.min(b.mult * 2, maxMult); msg = 'CHIP x' + b.mult; }
+  else if (what === 'x2') { b.mult = Math.min(b.mult * 2, MAX_MULT); msg = 'CHIP x' + b.mult; }
   else { const amt = tidy3(upgradeBase(level) * 0.2); addScore(amt); msg = '+' + money(amt); }
   burst(p.x, p.y, XC.red, 18, 400); burst(p.x, p.y, '#ffffff', 18, 400);
   popups.push({ x: Math.max(L + 150, Math.min(R - 150, p.x)), y: p.y - 34, text: msg, color: '#ffffff', size: 36, t: 0 });
@@ -855,13 +856,75 @@ function openPresent(b, p) {
 }
 // Santa's Sleigh flies left to right and lets a free chip go over each of its spots. If the board is full (MAX_LIVE),
 // the chips wait for room, and the round waits for them.
+// Santa's gift balls (user, 2026-12-24): each ball the sleigh drops has one random power.
+// Clone and gold balls turn plain pegs into Santa's pegs (p.santa), marked with a snowflake. Those last the whole level, all
+// 4 rounds (in the Death Match, one round), then turn plain again. At most SANTA_PINK of his clone pegs at once. The other
+// powers belong to the ball. A gift ball never turns black: it smashes the Grinch's coal. Clones of a gift ball are plain,
+// but keep x10 and the star, like any clone.
+const SANTA_PINK = 3;
+const GIFT_BALLS = { clone: { w: 25, name: 'CLONE BALL', color: C.pink }, gold: { w: 20, name: 'GOLD BALL', color: C.gold }, star: { w: 20, name: 'STAR BALL', color: '#4aa8ff' },
+  warp: { w: 15, name: 'WARP BALL', color: C.violet }, cracker: { w: 15, name: 'CRACKER BALL', color: '#3ddc84' }, midas: { w: 5, name: 'MIDAS BALL', color: C.midas } };
+const santaKey = () => inDeathMatch(level) ? 'dm' + level : lvlOf(level);
+function rollBall() {
+  const list = Object.keys(GIFT_BALLS); let x = Math.random() * list.reduce((a, k) => a + GIFT_BALLS[k].w, 0);
+  return list.find(k => (x -= GIFT_BALLS[k].w) < 0) || 'clone';
+}
+function giftBall(x, y, kind) {
+  const b = makeChip(x, y, 'normal'), g = GIFT_BALLS[kind];
+  b.gift = kind; b.color = g.color; b.power = kind === 'gold' ? 2 : 1;   // power: how many times it still works
+  if (kind === 'star') b.star = true;
+  if (kind === 'midas') b.midas = b.golden = true;
+  popups.push({ x: Math.max(L + 90, Math.min(R - 90, x)), y: y + 44, text: g.name, color: g.color, size: 24, t: 0 });
+  return b;
+}
+function santaPeg(p, type) { p.santa = type; p.santaKey = santaKey(); p.type = type; p.flash = 1; burst(p.x, p.y, '#ffffff', 16, 300); burst(p.x, p.y, GIFT_BALLS[type === 'pink' ? 'clone' : 'gold'].color, 16, 300); }
+const giftPop = (p, t, color) => popups.push({ x: Math.max(L + 110, Math.min(R - 110, p.x)), y: p.y - 30, text: t, color, size: 30, t: 0 });
+function giftHit(b, p) {   // a gift ball hits a peg, before the peg does its own thing
+  if (p.coal) { p.coal = false; burst(p.x, p.y, '#2a2d36', 40, 520); giftPop(p, 'COAL SMASHED!', '#b9e87c'); sfx.star(); }
+  if (!b.power) return;
+  const plain = p.type === 'normal' && p.base === 'normal' && !p.santa && !p.cap;
+  if (b.gift === 'clone' && plain) {
+    b.power = 0;
+    if (pegs.filter(q => q.santa === 'pink').length < SANTA_PINK) { santaPeg(p, 'pink'); giftPop(p, 'CLONE PEG!', C.pink); }   // and it clones the ball straight away
+    else cloneFrom(b, p);   // Santa has his three already: the ball just clones itself
+  } else if (b.gift === 'cracker') {
+    b.power = 0; giftPop(p, 'POP!', '#3ddc84'); sfx.present();
+    for (const d of [-1, 1]) {
+      if (liveChips().length >= MAX_LIVE) break;
+      const c = makeChip(Math.max(L + BR, Math.min(R - BR, b.x + d * 6)), b.y - 6, 'normal');
+      Object.assign(c, { mult: b.mult, vx: d * (170 + Math.random() * 80), vy: -170, spin: d * 4 }); chips.push(c);
+    }
+    burst(p.x, p.y, XC.red, 18, 420); burst(p.x, p.y, '#3ddc84', 18, 420);
+  }
+}
+function giftGold(b, p) { b.power--; santaPeg(p, 'gold'); giftPop(p, 'GOLD PEG!', C.gold); sfx.star(); }   // after the hit, so the peg stays gold for the next ball
+function giftWarp(b) {   // its pocket has paid: back to the top, with +1 on the round multiplier
+  b.power = 0; roundMult += 1;
+  const c = makeChip(L + BR + Math.random() * (R - L - 2 * BR), DROP_Y, 'normal');
+  Object.assign(c, { mult: b.mult, star: b.star, midas: b.midas, golden: b.golden, gift: 'warp', power: 0, color: b.color }); chips.push(c);
+  burst(b.x, b.y, C.violet, 30, 420); burst(c.x, c.y, C.violet, 20, 300);
+  popups.push({ x: L + (b.lane + 0.5) * SLOT_W, y: DIV_TOP - 30, text: `WARP BALL!  ROUND ${times(roundMult)}`, color: C.violet, size: 34, t: 0 }); sfx.warp();
+}
+function drawFlake(x, y, r) {
+  ctx.lineCap = 'round'; for (const [w, col] of [[4.5, 'rgba(6,18,31,0.85)'], [2, '#ffffff']]) { ctx.lineWidth = w; ctx.strokeStyle = col; ctx.beginPath(); for (let i = 0; i < 3; i++) { const a = i * Math.PI / 3 + 0.5; ctx.moveTo(x - Math.cos(a) * r, y - Math.sin(a) * r); ctx.lineTo(x + Math.cos(a) * r, y + Math.sin(a) * r); } ctx.stroke(); } ctx.lineCap = 'butt';
+}
+function drawGiftBadge(c) {   // a small picture of the power, while the ball still has it
+  const x = c.x + 14, y = c.y - 14, dot = (a, b, r, col) => { ctx.fillStyle = col; ctx.beginPath(); ctx.arc(x + a, y + b, r, 0, Math.PI * 2); ctx.fill(); };
+  dot(0, 0, 11, '#06121f'); ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(x, y, 11, 0, Math.PI * 2); ctx.stroke();
+  if (c.gift === 'clone') { dot(-3.5, 0, 4, C.pink); dot(3.5, 0, 4, C.pink); }
+  else if (c.gift === 'gold') dot(0, 0, 5.5, C.gold);
+  else if (c.gift === 'star') { ctx.fillStyle = '#fff3a8'; starPath(x, y, 8, 3.6); ctx.fill(); }
+  else if (c.gift === 'midas') { ctx.fillStyle = C.midas; starPath(x, y, 8, 3.6); ctx.fill(); }
+  else if (c.gift === 'cracker') { dot(0, -4, 3, XC.red); dot(-4, 3, 3, '#ffffff'); dot(4, 3, 3, '#3ddc84'); }
+  else { ctx.fillStyle = C.violet; ctx.beginPath(); ctx.moveTo(x, y - 7); ctx.lineTo(x + 6, y); ctx.lineTo(x + 2.2, y); ctx.lineTo(x + 2.2, y + 6); ctx.lineTo(x - 2.2, y + 6); ctx.lineTo(x - 2.2, y); ctx.lineTo(x - 6, y); ctx.closePath(); ctx.fill(); }
+}
 function stepSleigh(dt) {
   if (!sleigh || state !== 'play' || !chipsDropped) return;
   sleigh.t += dt;
   if (sleigh.t < SLEIGH_WAIT) return;
   if (!sleigh.sung) { sleigh.sung = true; sfx.sleigh(); }
   while (sleigh.drops.length && sleighX() >= sleigh.drops[0] && liveChips().length < MAX_LIVE) {
-    const c = makeChip(sleigh.drops.shift(), DROP_Y + 20, 'normal');
+    const c = giftBall(sleigh.drops.shift(), DROP_Y + 20, rollBall());
     chips.push(c); burst(c.x, c.y, '#ffffff', 14, 240);
   }
 }
@@ -882,7 +945,7 @@ function cloneFrom(b, src) {
   if (!wall) b.clonedBy.add(src);
   src.flash = 1;
   const c = makeChip(b.x, b.y, b.kind);
-  Object.assign(c, { color: b.color, golden: b.golden, midas: b.midas, star: b.star, charging: b.charging, charge: b.charge, mult: b.mult, age: b.age, clonedBy: new Set(b.clonedBy), wallSeen: new Map(b.wallSeen) });
+  Object.assign(c, { color: b.gift && !b.midas ? CHIP_COLORS[0] : b.color, golden: b.golden, midas: b.midas, star: b.star, charging: b.charging, charge: b.charge, mult: b.mult, age: b.age, clonedBy: new Set(b.clonedBy), wallSeen: new Map(b.wallSeen) });
   if (wall) c.wallSeen.set(src, time);   // the clone starts off the wall, so it isn't cloned again straight away
   if (src.x1 !== undefined) {
     // A pink wall: the clone appears on the far side of the wall, moving away from it
@@ -1018,6 +1081,10 @@ function addScore(pts) {
 }
 
 function land(b) {
+  landPay(b);
+  if (b.landed && b.gift === 'warp' && b.power) giftWarp(b);
+}
+function landPay(b) {
   const s = slots[b.lane], cx = L + (b.lane + 0.5) * SLOT_W;
   // Warp pocket: send the chip back to the top and raise the score multiplier
   if (s.warp && s.warpUsed < WARPS_PER_LEVEL * s.warp) {
@@ -1226,7 +1293,7 @@ if (XMAS) {
 function offerable(u) {
   if (RESTING.has(u.id)) return false;
   if (u.id === 'slotBoost') return slots.some(s => !s.boost);   // once per pocket (user, 2026-12-14)
-  return !(u.id === 'bigMult' && maxMult >= 16);
+  return true;
 }
 const cardWeight = u => RARITY[u.r].weight * (u.w || 1) * (u.r >= 3 ? [1, 1.6, 2.2][perk('lucky')] : 1);   // Lucky Cards (gem shop)
 function weightedPick(pool, n) {
@@ -1332,6 +1399,7 @@ function applyUpgrade(u, target) {
       break;
     case 'peg': {
       const type = PEG_TYPE_FOR[u.id];
+      target.santa = null;
       if (type) target.base = target.type = type;
       else { target.removed = true; target.base = target.type = 'removed'; }
       break;
@@ -1345,7 +1413,6 @@ function applyUpgrade(u, target) {
     case 'goldenChip': specials.push('golden'); break;
     case 'chargingChip': specials.push('charging'); break;
     case 'santaSleigh': sleighs++; break;
-    case 'bigMult': maxMult = 16; break;
     case 'chips5': chipsPerLevel += 5; break;
     case 'goldenStack': specials.push('golden', 'golden'); break;
     case 'bigBoard': for (const sl of slots) { sl.big = (sl.big || 0) + 1; sl.v = slotValue(sl); sl.flash = 1; } break;   // x10 on everything a pocket pays, for good, including later bonuses
@@ -1501,7 +1568,8 @@ function pressBtn(id) {
   else if (id === 'nameBack') state = 'title';
   else if (id === 'cards') openCards();
   else if (id === 'settings') openSettings();
-  else if (id === 'gift') openGift();
+  else if (id === 'startOpen') openStart();
+  else if (id === 'startTake') takeStart();
   else if (id === 'helloGo') closeHello();
   else if (id === 'placeDone') stopPlacing();
   else if (id === 'setClose') closeSettings();
@@ -1517,6 +1585,7 @@ function primaryAction() {
   if (state === 'news') newsAdvance();
   else if (state === 'hello') { if (time > 0.5) closeHello(); }
   else if (state === 'title') startGame();
+  else if (state === 'gift') { if (startGift.at < 0) openStart(); else takeStart(); }
   else if (state === 'tut') tutNext();
   else if (state === 'name') confirmName();
   else if (state === 'shop' || state === 'cards') closeScreen();
@@ -1637,6 +1706,7 @@ function update(dt) {
     if (k >= 1) { wheel.spinning = false; wheel.doneAt = time; spinResult(); }
   }
   if (XMAS && state === 'upgrade') giftStep();
+  if (state === 'gift') startStep();
   refreshHover();
 }
 function refreshHover() {
@@ -2226,9 +2296,6 @@ function drawChipSnow() {   // the powder each falling chip leaves behind
 }
 function drawXmasTitle() {
   text('CHRISTMAS EDITION', CX, 116, 44, '#ffffff', 'center', '900', 18);
-  if (giftReady()) button('gift', 'OPEN YOUR CHRISTMAS GIFT', CX - 260, 930, 520, 76, '#ff4b4b', true, 30);
-  else if (giftOpened) text('+25 GEMS!  MERRY CHRISTMAS!', CX, 968, 40, '#fff3a8', 'center', '900', 18);
-  if (giftReady()) drawPresent(CX - 300, 970, 2.2 + 0.15 * Math.sin(time * 4)), drawPresent(CX + 300, 970, 2.2 + 0.15 * Math.sin(time * 4 + 2));
 }
 
 // ---- The rest of the game at Christmas (user, 2026-12-23: "every aspect of the game") ----
@@ -2706,6 +2773,7 @@ function drawBoard() {
   drawSlots();
   drawTeeth();
   for (const p of pegs) if (!p.wall) drawPeg(p);
+  if (XMAS) for (const p of pegs) if (p.santa && !p.removed) drawFlake(p.x + 13, p.y - 13, 6);
   if (XMAS) {   // snow on the pocket dividers
     ctx.fillStyle = XC.snow;
     for (let i = 1; i < NSLOT; i++) { const x = L + i * SLOT_W; ctx.beginPath(); ctx.moveTo(x - 11, DIV_TOP + 1); ctx.quadraticCurveTo(x - 9, DIV_TOP - 13, x, DIV_TOP - 13); ctx.quadraticCurveTo(x + 9, DIV_TOP - 13, x + 11, DIV_TOP + 1); ctx.quadraticCurveTo(x + 5, DIV_TOP + 7, x, DIV_TOP + 2); ctx.quadraticCurveTo(x - 5, DIV_TOP + 8, x - 11, DIV_TOP + 1); ctx.fill(); }
@@ -2781,6 +2849,7 @@ function drawChips() {
   for (const c of chips) {
     if (c.coal) { glowDot(c.x, c.y, BR + 1.5, '#8fd14a', 12); }
     drawChip(c.x, c.y, c.coal ? '#30333f' : c.color, chipLabel(c), Math.max(0, Math.min(1, c.fade)), c.rot || 0, BR, c.golden);
+    if (c.gift && c.power && !c.landed) { drawGiftBadge(c); continue; }
     if (c.star) { ctx.fillStyle = '#fff3a8'; ctx.strokeStyle = '#06121f'; ctx.lineWidth = 1.5; starPath(c.x + 12, c.y - 13, 8, 3.6); ctx.fill(); ctx.stroke(); }   // touched a Star Peg
   }
   if (state === 'play' || state === 'place') drawDropper();
@@ -2939,6 +3008,7 @@ function keyRows() {
   const hasW = k => sticks.some(s => s.kind === k);
   if (has('gold')) rows.push(['gold', 'x2 the chip']);
   if (has('pink')) rows.push(['pink', 'clones the chip']);
+  if (pegs.some(p => p.santa && !p.removed)) rows.push(['flake', 'lasts this level']);
   if (hasW('clone')) rows.push(['w:clone', 'clones the chip']);
   if (has('ring')) rows.push(['ring', '+' + money(RING_PTS)]);
   if (has('bouncy')) rows.push(['bouncy', 'flings, 5x points']);
@@ -2961,6 +3031,7 @@ function drawKey(rows, rh = 30) {
   rows.forEach(([k, label], i) => {
     const y = 1052 - h + 64 + i * rh;
     if (k.startsWith('w:')) drawStick(demoStick(70, y, -0.5, k.slice(2), 20));
+    else if (k === 'flake') drawFlake(70, y, 9);
     else drawPeg({ x: 70, y, r: k === 'present' || k === 'star' ? 6 : PR, type: k, base: k, flash: 0, used: false, coal: k === 'coal' });
     text(label, 105, y, rh < 28 ? 19 : 21, 'rgba(255,255,255,0.85)', 'left', '600');
   });
@@ -2995,8 +3066,12 @@ function drawRight() {
   fitText(`best ${money(best)}`, x + w / 2, 735, 20, w - 24, 'rgba(255,255,255,0.7)', 'center', '600');
 
   // STARTING KIT (user, 2026-12-17; was STARTING BONUS, then STARTING BOARD): this run's kit, which you place yourself
-  box(x, 780, w, 196, 'STARTING KIT', C.violet);
-  if (state === 'title') {
+  box(x, 780, w, 196, XMAS ? 'YOUR PRESENT' : 'STARTING KIT', C.violet);
+  if (XMAS) {
+    const got = startGift && startGift.taken && state !== 'title' && state !== 'hello' ? startGift.u : null, px = x + w / 2;
+    if (got) { ctx.save(); ctx.translate(px, 876); ctx.scale(0.72, 0.72); drawIcon(got, 0, 0); ctx.restore(); } else drawBigPresent(px, 878, 0.42, 0);
+    fitText(got ? got.name : 'One to open every game', px, 950, 18, w - 26, got ? '#ffffff' : 'rgba(255,255,255,0.7)', 'center', '700');
+  } else if (state === 'title') {
     text('?', x + w / 2, 862, 64, C.violet, 'center', '900', 14);
     fitText('A new kit every run', x + w / 2, 940, 18, w - 26, 'rgba(255,255,255,0.7)', 'center', '600');
   } else {
@@ -3023,6 +3098,7 @@ function cardAt(x, y) {
   return -1;
 }
 function drawIcon(u, x, y) {
+  if (u.id === 'gems25') { drawGemIcon(x, y - 14, 44); text('+25', x, y + 48, 34, '#ffffff', 'center', '900'); return; }
   const id = u.id;
   ctx.save();
   const scaleAt = k => { ctx.translate(x, y); ctx.scale(k, k); ctx.translate(-x, -y); };
@@ -3115,8 +3191,6 @@ function drawIcon(u, x, y) {
   } else if (id === 'bonanza' || id === 'megaBonanza') {
     for (let k = 0; k < 5; k++) { rrect(x - 62 + k * 25, y + 4, 22, 34, 5); ctx.fillStyle = slotColor([1000, 10000, 100000, 10000, 1000][k]); ctx.fill(); }
     text(id === 'megaBonanza' ? '$$' : '$', x, y - 22, 48, C.gold, 'center', '900', 16);   // user, 2026-12-12: one $ for Bonanza, two for Mega, no +
-  } else if (id === 'bigMult') {
-    text('x16', x, y, 64, C.gold, 'center', '900', 22);
   }
   ctx.restore();
 }
@@ -3142,7 +3216,7 @@ function takeCoal() {
 function layCoal() {   // from startLevel
   for (const p of pegs) p.coal = false;
   coalOn = coalNext; coalNext = false; if (!coalOn) return;
-  const pool = playPegs.filter(p => p.type === 'normal' && !p.removed && p.row >= 2 && p.row <= 10); shuffle(pool);
+  const pool = playPegs.filter(p => p.type === 'normal' && !p.removed && !p.santa && p.row >= 2 && p.row <= 10); shuffle(pool);
   for (const p of pool.slice(0, COAL_PEGS)) { p.coal = true; p.flash = 1; }
 }
 function hitCoal(p, b) {
@@ -3284,7 +3358,7 @@ function drawHello() {
   rrect(-430, y + 222, 860, 104, 24); ctx.fillStyle = 'rgba(4,13,23,0.6)'; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = XC.frost; ctx.stroke();
   text('DECEMBER 24 TO DECEMBER 26', 0, y + 256, 38, XC.frost, 'center', '900'); text(`ENDS IN ${xmasLeft()}`, 0, y + 299, 25, '#ffffff', 'center', '800');
   const rows = [[(a, b) => drawPresent(a, b, 1.9), 'Pick one of three presents after each round'], [(a, b) => drawTreePeg(a, b + 4, 1.9, 0), 'Four Christmas cards to win'],
-    [(a, b) => drawGemIcon(a, b, 24), giftReady() ? 'A gift of 25 gems is waiting on the title screen' : 'You have opened your gift of 25 gems'], [(a, b) => drawGrinch(a, b + 4, 0.52), 'Watch out for the Grinch and his lumps of coal!']];
+    [(a, b) => drawStocking(a, b, 0.62), 'Open a free present at the start of every game'], [(a, b) => drawGrinch(a, b + 4, 0.52), 'Watch out for the Grinch and his lumps of coal!']];
   rows.forEach(([icon, line], i) => { const ry = y + 382 + i * 70; icon(-440, ry); text(line, -385, ry, 32, i === 3 ? '#b9e87c' : '#ffffff', 'left', '700'); });
   ctx.restore();
   if (time > 0.5) button('helloGo', LITE ? "LET'S PLAY!" : "LET'S PLAY!  (press Space)", CX - 230, 862, 460, 74, C.gold, true, 32);
@@ -3334,14 +3408,81 @@ function drawBigPresent(x, y, k, rot = 0, lift = 0) {
   snowCap(-108, -72, 78, 7); snowCap(30, -72, 78, 7);
   ctx.restore(); ctx.restore();
 }
+// Opening a present, shared by the three presents and the one at the start: t = seconds since it was picked
+const giftRar = u => RARITY[u.r] || COAL_RAR;
+function giftRays(u, t) {   // rays of light turn behind the card
+  if (t <= GIFT_SHAKE) return;
+  ctx.save(); ctx.translate(CX, CARD_Y + CARD_H / 2 + 10);
+  ctx.rotate(time * 0.25); ctx.globalAlpha = Math.min(0.3, t - GIFT_SHAKE) * (0.6 + 0.13 * u.r); ctx.fillStyle = giftRar(u).color; ctx.beginPath();
+  for (let i = 0; i < 12; i++) { const a = i * Math.PI / 6; ctx.moveTo(0, 0); ctx.lineTo(Math.cos(a - 0.1) * 400, Math.sin(a - 0.1) * 400); ctx.lineTo(Math.cos(a + 0.1) * 400, Math.sin(a + 0.1) * 400); ctx.closePath(); }
+  ctx.fill(); ctx.restore();
+}
+function giftOpening(u, t, x0, mid, hov) {
+  if (t < GIFT_SHAKE) {   // it slides to the middle and shakes harder and harder, with a glow in the card's rarity colour
+    const q = t / GIFT_SHAKE, x = x0 + (CX - x0) * Math.min(1, q * 2.5), glow = ctx.createRadialGradient(x, mid, 20, x, mid, 260);
+    glow.addColorStop(0, giftRar(u).color); glow.addColorStop(1, 'rgba(0,0,0,0)'); ctx.globalAlpha = 0.75 * q; ctx.fillStyle = glow; ctx.fillRect(x - 260, mid - 260, 520, 520); ctx.globalAlpha = 1;
+    drawBigPresent(x + Math.sin(t * 70) * 9 * q, mid, 1.05 + 0.18 * q, Math.sin(t * 52) * 0.13 * q);
+    return;
+  }
+  const b = t - GIFT_SHAKE, pop = easeBack(b / 0.5);
+  if (b < 0.45) { ctx.globalAlpha = 1 - b / 0.45; drawBigPresent(CX, mid + 60 * b, 1.23, 0, Math.min(1, b / 0.4)); ctx.globalAlpha = 1; }
+  ctx.save(); ctx.translate(CX, mid); ctx.scale(Math.max(0.01, pop), Math.max(0.01, pop)); drawCard(u, -CARD_W / 2, -CARD_H / 2, hov, -1); ctx.restore();
+  for (let i = 0; i < 70; i++) {   // ribbons and glitter, worked out from the clock
+    const life = 0.9 + (i % 7) * 0.12; if (b >= life) break;
+    const a = i * 2.399, v = 260 + (i * 53) % 520; ctx.globalAlpha = 1 - b / life; ctx.fillStyle = i % 4 ? XMAS_LIGHTS[i % 5] : '#ffffff';
+    if (u === COAL) ctx.fillStyle = i % 3 ? '#23252e' : '#8fd14a';
+    ctx.save(); ctx.translate(CX + Math.cos(a) * v * b, mid + Math.sin(a) * v * b + 420 * b * b); ctx.rotate(a + b * 9); ctx.fillRect(-6, -3, 12, 6); ctx.restore();
+  }
+  ctx.globalAlpha = 1;
+}
+// ---------- The present at the start of every Christmas game (user, 2026-12-24) ----------
+// It replaces the starting kit and the 25 gems on the title screen: a power-up card, rare to legendary, or 25 gems. Never coal.
+// Left out: Big Board, Multiplier Surge and Jackpot Pocket (x5 to x10 on a whole run would swamp the leaderboard), and
+// Second Chance, Gem Refill and the slots (made for later in a run).
+const GEMS25 = { id: 'gems25', r: 2, name: '25 Gems', desc: 'Spend them on the Perk Wheel or in the Gem Shop.' };
+const START_LEGENDS = ['chips5', 'cloneStorm', 'goldenStack', 'midasTrio', 'clonePegs3', 'warpPockets3'];
+const START_ODDS = { gems: 0.10, 5: 0.06, 4: 0.12, 3: 0.40 };   // the rest are rare (2 stars)
+let startGift = null;   // { u, born, at: when it was opened (-1 = still wrapped), popped, taken }
+function rollStart() {
+  let x = Math.random();
+  if ((x -= START_ODDS.gems) < 0) return GEMS25;
+  if ((x -= START_ODDS[5]) < 0) return upgradeById[START_LEGENDS[(Math.random() * START_LEGENDS.length) | 0]];
+  const r = (x -= START_ODDS[4]) < 0 ? 4 : (x -= START_ODDS[3]) < 0 ? 3 : 2;
+  return weightedPick(UPGRADES.filter(u => u.r === r && offerable(u)), 1)[0];
+}
+function newStart() { startGift = { u: rollStart(), born: time, at: -1, popped: false, taken: false }; state = 'gift'; }
+function openStart() { if (startGift.at >= 0 || time - startGift.born < 0.6) return; startGift.at = time; (sfx.giftShake || sfx.card)(); }
+function startStep() {
+  if (startGift.at < 0 || startGift.popped || time - startGift.at < GIFT_SHAKE) return;
+  startGift.popped = true; sfx.present(); if (startGift.u.r >= 3) sfx.big();
+}
+function takeStart() {
+  if (state !== 'gift' || startGift.at < 0 || time - startGift.at < GIFT_SHOWN) return;
+  startGift.taken = true;
+  if (startGift.u !== GEMS25) { takeUpgrade(startGift.u); return; }   // round 1 is set up again with the card in it (nextRound)
+  addGems(25); lastPick = GEMS25.name; startLevel(); banner.pick = GEMS25.name;
+}
+function drawStart() {
+  ctx.fillStyle = 'rgba(3,10,18,0.8)'; ctx.fillRect(0, 0, W, H); xmasBackdrop();
+  const { u, at, born } = startGift, mid = CARD_Y + CARD_H / 2 + 10, t = time - at;
+  if (at >= 0) giftRays(u, t);
+  text('A PRESENT TO START YOUR GAME', CX, 140, 60, XC.frost, 'center', '900');
+  if (at < 0) {
+    const inn = easeBack((time - born) / 0.6), hop = Math.max(0, Math.sin(time * 2.4)) ** 8;
+    text('Inside: a power-up card, rare to legendary, or 25 gems', CX, 208, 28, '#ffffff', 'center', '600');
+    ctx.save(); ctx.shadowColor = C.gold; ctx.shadowBlur = 40; ctx.beginPath(); ctx.ellipse(CX, mid + 160, 150 * Math.max(0, inn), 16, 0, 0, Math.PI * 2); ctx.fillStyle = 'rgba(255,215,106,0.5)'; ctx.fill(); ctx.restore();
+    if (inn > 0) drawBigPresent(CX, mid - 20 * hop, 1.4 * inn, hop * 0.05 * Math.sin(time * 30));
+    button('startOpen', LITE ? 'OPEN IT' : 'OPEN IT  (press Space)', CX - 210, RR_Y - 30, 420, RR_H, C.gold, time - born >= 0.6, 27);
+    return;
+  }
+  giftOpening(u, t, CX, mid, false);
+  if (t < GIFT_SHAKE) return;
+  text(u.r >= 5 ? 'LEGENDARY!' : u.r >= 3 ? 'WHAT A GIFT!' : 'YOU GOT', CX, 244, 40, u.r >= 3 ? giftRar(u).color : '#ffffff', 'center', '900');
+  if (t >= GIFT_SHOWN) button('startTake', (u.place ? 'PLACE IT' : 'TAKE IT') + (LITE ? '' : '  (press Space)'), CX - 190, RR_Y - 30, 380, RR_H, C.gold, true, 27);
+}
 function drawPresents() {
   ctx.fillStyle = 'rgba(3,10,18,0.8)'; ctx.fillRect(0, 0, W, H); xmasBackdrop();
-  if (pres.open >= 0 && time - pres.at > GIFT_SHAKE) {
-    ctx.save(); ctx.translate(CX, CARD_Y + CARD_H / 2 + 10);   // rays of light turn behind the card
-    ctx.rotate(time * 0.25); ctx.globalAlpha = Math.min(0.3, time - pres.at - GIFT_SHAKE) * (0.6 + 0.13 * offers[pres.open].r); ctx.fillStyle = (RARITY[offers[pres.open].r] || COAL_RAR).color; ctx.beginPath();
-    for (let i = 0; i < 12; i++) { const a = i * Math.PI / 6; ctx.moveTo(0, 0); ctx.lineTo(Math.cos(a - 0.1) * 400, Math.sin(a - 0.1) * 400); ctx.lineTo(Math.cos(a + 0.1) * 400, Math.sin(a + 0.1) * 400); ctx.closePath(); }
-    ctx.fill(); ctx.restore();
-  }
+  if (pres.open >= 0) giftRays(offers[pres.open], time - pres.at);
   fitText(`${lvlName(level - 1)} CLEARED!`, CX, 124, 66, W - 200, XMAS ? XC.frost : C.gold, 'center', '900', 28);
   fitText(`${money(lastScore)} against ${money(lastGoal)}  ·  +${gemsEarned} gems (◆ ${gems})  ·  Next: level ${lvlOf(level)} round ${rndOf(level)}, goal ${money(goalFor(level))}, points x${lvlOf(level)}`, CX, 186, 26, W - 120, '#ffffff', 'center', '600');
   const mid = CARD_Y + CARD_H / 2 + 10, px = i => cardX(i) + CARD_W / 2, open = pres.open, t = time - pres.at, locked = time - upgradeAt < CARD_LOCK;
@@ -3373,22 +3514,8 @@ function drawPresents() {
       text(offers[i] === COAL ? 'PHEW! NOT THIS ONE' : seen ? 'YOU GAVE UP' : 'YOU MISSED', x, mid - 172, 20, offers[i] === COAL ? '#b9e87c' : 'rgba(255,255,255,0.6)', 'center', '800');
     } else { ctx.globalAlpha = 0.6; drawBigPresent(x, mid, 0.72, 0, seen ? 1 : 0); ctx.globalAlpha = 1; }
   });
-  if (t < GIFT_SHAKE) {   // it slides to the middle and shakes harder and harder, with a glow in the card's rarity colour
-    const q = t / GIFT_SHAKE, x = px(open) + (CX - px(open)) * Math.min(1, q * 2.5), glow = ctx.createRadialGradient(x, mid, 20, x, mid, 260);
-    glow.addColorStop(0, rar.color); glow.addColorStop(1, 'rgba(0,0,0,0)'); ctx.globalAlpha = 0.75 * q; ctx.fillStyle = glow; ctx.fillRect(x - 260, mid - 260, 520, 520); ctx.globalAlpha = 1;
-    drawBigPresent(x + Math.sin(t * 70) * 9 * q, mid, 1.05 + 0.18 * q, Math.sin(t * 52) * 0.13 * q);
-    return;
-  }
-  const b = t - GIFT_SHAKE, pop = easeBack(b / 0.5);
-  if (b < 0.45) { ctx.globalAlpha = 1 - b / 0.45; drawBigPresent(CX, mid + 60 * b, 1.23, 0, Math.min(1, b / 0.4)); ctx.globalAlpha = 1; }
-  ctx.save(); ctx.translate(CX, mid); ctx.scale(Math.max(0.01, pop), Math.max(0.01, pop)); drawCard(u, -CARD_W / 2, -CARD_H / 2, shown && cardAt(mx, my) === 1, -1); ctx.restore();
-  for (let i = 0; i < 70; i++) {   // ribbons and glitter, worked out from the clock
-    const life = 0.9 + (i % 7) * 0.12; if (b >= life) break;
-    const a = i * 2.399, v = 260 + (i * 53) % 520; ctx.globalAlpha = 1 - b / life; ctx.fillStyle = i % 4 ? XMAS_LIGHTS[i % 5] : '#ffffff';
-    if (coal) ctx.fillStyle = i % 3 ? '#23252e' : '#8fd14a';
-    ctx.save(); ctx.translate(CX + Math.cos(a) * v * b, mid + Math.sin(a) * v * b + 420 * b * b); ctx.rotate(a + b * 9); ctx.fillRect(-6, -3, 12, 6); ctx.restore();
-  }
-  ctx.globalAlpha = 1;
+  giftOpening(u, t, px(open), mid, shown && cardAt(mx, my) === 1);
+  if (t < GIFT_SHAKE) return;
   text(coal ? 'HA HA HA!' : u.r >= 5 ? 'LEGENDARY!' : u.r >= 3 ? 'WHAT A GIFT!' : 'YOU GOT', CX, 244, 40, u.r >= 3 || coal ? rar.color : '#ffffff', 'center', '900', 18);
   if (!shown) return;
   button('giftTake', (coal ? 'OH NO!' : u.place ? 'PLACE IT' : 'TAKE IT') + (LITE ? '' : '  (press Space)'), last ? CX - 190 : CX - 420, RR_Y - 30, 380, RR_H, C.gold, true, 27);
@@ -3605,7 +3732,8 @@ function drawScreens() {
     button('shop', 'GEM SHOP  (press G)', CX - 560, 950, 360, 64, '#3fd8ff', true, 26);
     button('board', 'LEADERBOARD  (press L)', CX - 180, 950, 360, 64, C.pink, true, 26);
     button('settings', 'SETTINGS  (press O)', CX + 200, 950, 360, 64, '#9fb3c8', true, 26);
-  } else if (state === 'upgrade') drawCards();
+  } else if (state === 'gift') drawStart();
+  else if (state === 'upgrade') drawCards();
   else if (state === 'wheel') drawWheel();
   else if (state === 'shop') drawShop();
   else if (state === 'board') drawLeaderboard();
@@ -3851,7 +3979,7 @@ const TUT = [
       'Every amount is multiplied by the chip\'s value and the round multiplier (x1 in level 1, x2 in level 2...). A lit row doubles its pegs again.',
       'Example: in level 2 (x2), a golden chip (x3) that has hit a gold peg (x2) earns $100 x 3 x 2 x 2 = $1,200 a bounce, and $120,000 in a $10,000 pocket.'],
     art(x, y) {
-      const rows = [['normal', 'Plain peg', '$100 every bounce'], ['gold', 'Gold peg', '$100, and doubles the chip (up to x8; x16 at once with Mega Multiplier)'],
+      const rows = [['normal', 'Plain peg', '$100 every bounce'], ['gold', 'Gold peg', '$100, and doubles the chip (up to x8)'],
         ['midas', 'Midas peg', '$1,000, and makes the chip x10 on everything'], ['ring', 'Bonus ring', '$100, plus a $1,000 bonus'],
         ['pink', 'Pink peg', '$100, and copies the chip, value and all'], ['bouncy', 'Bouncy peg or wall', '$500 a hit, and flings the chip'],
         ['magnet', 'Magnet peg', '$100, and pulls chips toward it'], ['w:guide', 'Guide or pink wall', 'No points: they steer or copy chips']];
