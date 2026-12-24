@@ -2457,6 +2457,13 @@ function drawBulbs() {   // the chasing lights around the cabinet
 // the cost of a frame (about 48 of 57 ms, measured 2026-12-10). They are drawn once into two layers,
 // remade when the window size changes, and copied in each frame.
 let layers = null;
+// If the browser's graphics process restarts (driver hiccup, overload, sleep), every canvas comes back blank.
+// The still layers are painted only once, so they must be painted again, or nothing wipes the old frame and
+// everything smears across the board.
+const dropLayers = () => { layers = null; };
+cv.addEventListener('contextlost', dropLayers);
+cv.addEventListener('contextrestored', dropLayers);
+document.addEventListener('visibilitychange', dropLayers);   // also when coming back to the tab, in case the events were missed
 function buildLayers() {
   const mk = () => { const c = document.createElement('canvas'); c.width = cv.width; c.height = cv.height; return c; };
   const bg = mk(), cab = mk();
@@ -2469,6 +2476,8 @@ function buildLayers() {
   } finally { ctx = mainCtx; }
   const both = mk(), bc = both.getContext('2d');   // the two together: one copy per frame
   bc.drawImage(bg, 0, 0); bc.drawImage(cab, 0, 0);
+  both.addEventListener('contextlost', dropLayers);
+  both.addEventListener('contextrestored', dropLayers);
   layers = { both, w: cv.width, h: cv.height };
 }
 
@@ -3905,6 +3914,7 @@ function drawFrame(now) {
   update(dt);
   if (!layers || layers.w !== cv.width || layers.h !== cv.height) buildLayers();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.fillStyle = '#030b12'; ctx.fillRect(0, 0, cv.width, cv.height);   // always wipe the last frame, even if the layers went blank
   ctx.drawImage(layers.both, 0, 0);
   ctx.setTransform(scale, 0, 0, scale, offX, offY);
   drawStars();
