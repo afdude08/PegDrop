@@ -313,9 +313,10 @@ let state = 'title';   // title | upgrade | wheel | place | play | over | news
 // 'YYYY-MM-DD' + letter form. With no saved id, or nothing newer than it, the newest update shows, so the box is never empty.
 // The box scrolls (user, 2026-12-12): mouse wheel, the scroll bar on the right (drag it or click the track), arrow keys.
 // What goes in it (user, 2026-12-12): new features and bug fixes only, never looks-only (cosmetic) changes.
-const NEWS_ID = XMAS ? '2026-12-24c' : '2026-12-17c';   // the Christmas lines only show while Christmas is on
+const NEWS_ID = XMAS ? '2026-12-24d' : '2026-12-17c';   // the Christmas lines only show while Christmas is on
 const NEWS_ALL = [
   ...(XMAS ? [
+    ['THE GRINCH STOLE YOUR SCORES', 'His name is on your leaderboard! Every new level you clear wins a score back, and the rest return on December 27.', '2026-12-24d'],
     ['THE GRINCH HAS NEW TRICKS', 'He can rob a pocket, hide one of your chips or freeze your pegs. Each one can be beaten.', '2026-12-24c'],
     ['A CHANGE OF HEART', 'Once in a while the Grinch turns nice: he gives back what he took and lets you open another present.', '2026-12-24c'],
     ['A PRESENT TO START EVERY GAME', 'Open it for a power-up card, rare to legendary, or 25 gems. It takes the place of the starting kit.', '2026-12-24b'],
@@ -467,6 +468,26 @@ function recordRun() {
   saveBoard();
   return board.indexOf(runEntry);
 }
+// The Grinch steals the leaderboard at Christmas (user, 2026-12-24). Only what's SHOWN changes: pegdrop.board is never touched.
+// robbed.ids: the games on the board when he came, lowest score first; they show THE GRINCH as the name. Clearing level N in
+// any Christmas game wins back the N lowest (robbed.won), so a full board needs level 10. Christmas games keep the player's name.
+// After December 26 everything shows again, with a banner the first time (drawScoresBack). Outside Christmas (?xmas) nothing is saved.
+let robbed = loadJSON('pegdrop.grinch', null), wonNote = null;
+function saveRobbed() { if (xmasDay()) localStorage.setItem('pegdrop.grinch', JSON.stringify(robbed)); }
+if (XMAS) {
+  const yr = new Date().getFullYear();
+  if (!robbed || robbed.year !== yr || !Array.isArray(robbed.ids)) { robbed = { year: yr, ids: board.slice().sort((a, b) => a.total - b.total).map(e => e.id), won: 0 }; saveRobbed(); }
+}
+const stolenIds = () => XMAS && robbed ? robbed.ids.slice(robbed.won).filter(id => board.some(e => e.id === id)) : [];
+const scoresBack = () => !XMAS && !!robbed && !robbed.told && Array.isArray(robbed.ids) && robbed.ids.length > 0;   // Christmas is over: tell them once
+function winScoreBack(lv) {   // a level is cleared
+  if (!XMAS || !robbed || usedFree || freePlay || lv <= robbed.won) return;
+  const had = stolenIds(); robbed.won = lv; saveRobbed();
+  const got = had.filter(id => !stolenIds().includes(id)); if (!got.length) return;
+  const left = stolenIds().length, e = board.find(q => q.id === got[got.length - 1]);
+  wonNote = { level, text: left ? `YOU WON BACK A SCORE FROM THE GRINCH: ${money(e.total)}!  ${left} TO GO` : 'YOU WON BACK ALL YOUR SCORES FROM THE GRINCH!' };
+}
+function drawWonNote(y) { if (wonNote && wonNote.level === level - 1) fitText(wonNote.text, CX, y, 30, 1060, '#b9e87c', 'center', '900', 14); }
 // The name box: a real text box laid over the game-over screen, so phones get their keyboard
 const nameBox = document.createElement('input');
 nameBox.maxLength = 16; nameBox.placeholder = 'Type your name'; nameBox.spellcheck = false; nameBox.autocomplete = 'off';
@@ -484,7 +505,7 @@ for (const ev of ['keydown', 'keyup']) nameBox.addEventListener(ev, e => {   // 
 function confirmName() {
   if (state !== 'name' || !playerName) return;
   nameBox.blur();
-  if (localStorage.getItem('pegdrop.tutSeen')) newRun(); else openTut('play');
+  newRun();   // straight into the game, never the tutorial first (user, 2026-12-24)
 }
 function placeNameBox() {
   const show = state === 'name' && !portrait();
@@ -507,8 +528,8 @@ function drawNameScreen() {
   if (!LITE) text(playerName ? 'press Enter to start' : 'type a name to start', CX, 720, 24, 'rgba(255,255,255,0.5)', 'center', '600');
 }
 
-// How to play (user, 2026-12-10): shown before the very first game, and from the title screen
-let tutPage = 0, tutThen = 'title', screenFrom = 'title';
+// How to play (user, 2026-12-10): opened from Settings only (user, 2026-12-24; it was on the title screen and before the very first game)
+let tutPage = 0, tutClock = 0, screenFrom = 'title';
 let best = +(localStorage.getItem('pegdrop.best2') || 0);
 let bestLevel = +(localStorage.getItem('pegdrop.bestLevel') || 0);
 let muted = localStorage.getItem('pegdrop.muted') === '1';
@@ -579,7 +600,7 @@ function slotValue(s) {
 
 function newRun() {
   for (const p of pegs) { p.base = 'normal'; p.type = 'normal'; p.used = false; p.removed = false; p.opened = false; p.santa = null; }
-  sleighs = 0; sleigh = null; trickNext = null; heartCash = grinTook = 0; lastTrick = null; clearTricks(); coalAt = {}; grin = null;
+  sleighs = 0; sleigh = null; trickNext = null; heartCash = grinTook = 0; lastTrick = null; clearTricks(); coalAt = {}; grin = null; wonNote = null;
   for (const h of holes) h.stick = null;
   sticks = [];
   slots = makeSlots();
@@ -631,10 +652,10 @@ function nextRound() {
   if (dmWheelNext) { dmWheelNext = false; openWheel(); return true; }
   startLevel(); return false;
 }
-function startGame() { state = 'name'; }   // name first, then the game (or the tutorial the very first time)
-function openTut(then) { tutThen = then; tutPage = 0; state = 'tut'; localStorage.setItem('pegdrop.tutSeen', '1'); }
+function startGame() { state = 'name'; }   // name first, then the game
+function openTut() { if (state !== 'settings') return; tutPage = 0; tutClock = time; state = 'tut'; }   // a game underneath waits: its clock is put back in tutDone
 function tutNext() { if (tutPage < TUT.length - 1) tutPage++; else tutDone(); }
-function tutDone() { if (tutThen === 'play') newRun(); else state = 'title'; }
+function tutDone() { time = tutClock; state = 'settings'; }
 function openScreen(s) { screenFrom = state; state = s; }
 // All Cards opens any time with C (user, 2026-12-17; C is Continue on game over) and Settings with O or the gear button; both pause the game
 // and go back to exactly where you were.
@@ -646,6 +667,7 @@ function openCards() {
 }
 function openSettings() {
   if (state === 'settings') { closeSettings(); return; }
+  if (state === 'tut') { tutDone(); return; }
   if (state === 'news') { closeNews(); return; }
   if (state === 'name') return;
   settingsFrom = state; state = 'settings';
@@ -1557,7 +1579,7 @@ function clampAim(x) { return Math.max(L + BR, Math.min(R - BR, x)); }
 function pressBtn(id) {
   sfx.card();
   if (id === 'play') startGame();
-  else if (id === 'tut') openTut('title');
+  else if (id === 'tut') openTut();
   else if (id === 'shop' || id === 'gems') openShop();
   else if (id === 'board') openBoard();
   else if (id === 'back') closeScreen();
@@ -1636,7 +1658,8 @@ addEventListener('keydown', e => {
   else if (e.code === 'KeyC' && state !== 'name') { audioOn(); openCards(); }   // any time (user, 2026-12-17); on game over C is Continue (above)
   else if (state === 'cards' && e.code === 'Escape') closeScreen();
   else if (e.code === 'KeyL') { audioOn(); state === 'board' ? closeBoard() : openBoard(); }
-  else if (state === 'title' && e.code === 'KeyH') { audioOn(); openTut('title'); }
+  else if (state === 'settings' && e.code === 'KeyH') { audioOn(); openTut(); }
+  else if (state === 'tut' && (e.code === 'Escape' || e.code === 'KeyB')) tutDone();
   else if (state === 'shop' && /^Digit[1-5]$/.test(e.code)) { audioOn(); buyPerk(+e.code.slice(5) - 1); }
   else if ((state === 'shop' || state === 'cards') && (e.code === 'KeyB' || e.code === 'Backspace')) closeScreen();
   else if (state === 'board' && (e.code === 'KeyB' || e.code === 'Backspace')) closeBoard();
@@ -1669,6 +1692,7 @@ function update(dt) {
   // left open past midnight: the title screen starts or ends Christmas by itself
   if (state === 'title' && !XMAS_FORCED && xmasDay() !== XMAS) { location.reload(); return; }
   if (state === 'board' || state === 'settings' || state === 'cards' || state === 'news') return;   // the leaderboard, Settings, What's New and All Cards pause everything, the game clock included, so nothing moves on underneath
+  if (state === 'tut') { time += dt; return; }   // only its own pictures move
   if (state === 'shop' && RUN_STATES.includes(shopFrom)) {   // the shop pauses the game too; only its own glow keeps moving
     time += dt; gemFlash = Math.max(0, gemFlash - dt * 1.5); return;
   }
@@ -1731,6 +1755,7 @@ function endLevel() {
   if (goalHit || roundScore >= goal) {   // a goal once reached stays reached, even if the Point Stealer takes some back
     for (const sl of slots) sl.steal = false; clearTricks();
     gemsEarned = inDeathMatch(level) ? 0 : lvlOf(level); if (gemsEarned) addGems(gemsEarned);   // gems: the level number for every cleared round, kept between runs; none in the Death Match (user, 2026-12-12)
+    if (rndOf(level) === 4 && !inDeathMatch(level)) winScoreBack(lvlOf(level));
     level++;
     if (level > bestLevel) { bestLevel = level; localStorage.setItem('pegdrop.bestLevel', String(level)); }
     if (total > best) { best = total; localStorage.setItem('pegdrop.best2', String(best)); }
@@ -3460,8 +3485,8 @@ function drawSantaFull(x, y, k = 1) {
   drawSantaHat(0, -418, 1.8, -0.08);
   ctx.restore();
 }
-function drawGrinchFull(x, y, k = 1) {
-  const f = '#79b83a', d = '#4f8424', l = '#a5d964', sh = Math.sin(time * 14) * 5;
+function drawGrinchFull(x, y, k = 1, angry = true) {
+  const f = '#79b83a', d = '#4f8424', l = '#a5d964', sh = Math.sin(time * (angry ? 14 : 5)) * 5;
   const fist = (a, b) => { oval(a, b, 25, 23, f); ctx.strokeStyle = d; ctx.lineWidth = 3; for (const i of [-1, 0, 1]) { ctx.beginPath(); ctx.moveTo(a + i * 11, b - 15); ctx.lineTo(a + i * 10, b); ctx.stroke(); } };
   const furry = (cx, cy, a, b, n, low) => { ctx.beginPath(); for (let i = 0; i <= n; i++) { const t = i / n * Math.PI * 2, q = (i % 2 ? 1 : 1.1) * (1 + low * Math.sin(t)); ctx.lineTo(cx + Math.cos(t) * a * q, cy + Math.sin(t) * b * (i % 2 ? 1 : 1.07)); } ctx.fill(); };
   ctx.save(); ctx.translate(x, y); ctx.scale(k, k);
@@ -3472,7 +3497,7 @@ function drawGrinchFull(x, y, k = 1) {
   ctx.fillStyle = f; furry(0, -188, 70, 90, 44, 0.24); oval(0, -164, 54, 62, l);
   limb([-52, -262, -122, -256, -116, -330 + sh], 32, d); fist(-114, -350 + sh);   // and one he shakes
   ctx.strokeStyle = '#ffd0d6'; ctx.lineWidth = 4; for (const q of [-0.7, 0, 0.7]) { ctx.beginPath(); ctx.moveTo(-114 + Math.sin(q) * 36, -352 - Math.cos(q) * 36); ctx.lineTo(-114 + Math.sin(q) * 50, -352 - Math.cos(q) * 50); ctx.stroke(); }
-  drawGrinch(0, -350, 1.42, true);
+  drawGrinch(0, -350, 1.42, angry);
   limb([-52, -274, 0, -246, 52, -274], 24, '#d3202f'); limb([28, -262, 40, -230, 34, -204], 22, '#b3121f');   // a red scarf
   ctx.fillStyle = '#f7fbff'; ctx.fillRect(24, -204, 21, 8);
   ctx.restore();
@@ -3486,8 +3511,25 @@ function drawCoalLump(x, y, k = 1) {
   ctx.fillStyle = '#282b35'; ctx.beginPath(); ctx.moveTo(3, -11); ctx.lineTo(10, -6); ctx.lineTo(6, 3); ctx.lineTo(0, -3); ctx.closePath(); ctx.fill(); ctx.restore();
 }
 // ---------- The welcome banner (user, 2026-12-23): what's on and until when, once a day while Christmas lasts ----------
-const helloDay = () => { const d = new Date(); return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`; };
-function closeHello() { localStorage.setItem('pegdrop.xmasHello', helloDay()); state = 'title'; }
+const helloDay = () => { const d = new Date(); return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}b`; };   // b: the stolen scores were added, so everyone sees it again
+function closeHello() {
+  if (XMAS) localStorage.setItem('pegdrop.xmasHello', helloDay()); else if (robbed) { robbed.told = true; localStorage.setItem('pegdrop.grinch', JSON.stringify(robbed)); }
+  state = 'title';
+}
+function drawScoresBack() {   // the first time the game opens after Christmas
+  overlay();
+  const inn = easeBack(time / 0.6), w = 1240, h = 700, x = -w / 2, y = -h / 2, n = robbed.ids.length, left = Math.max(0, n - robbed.won);
+  drawSantaFull(160, 1010, 1.01); drawGrinchFull(1752, 1010, 1.12, false); drawHeart(1752, 800, 2.6 + 0.2 * Math.sin(time * 5));
+  ctx.save(); ctx.translate(CX, 540); ctx.scale(Math.max(0.01, inn), Math.max(0.01, inn));
+  rrect(x, y, w, h, 34); const g = ctx.createLinearGradient(0, y, 0, y + h); g.addColorStop(0, '#8c1522'); g.addColorStop(0.55, '#4a0d1c'); g.addColorStop(1, '#0c3b2a'); ctx.fillStyle = g; ctx.fill();
+  candyStroke(12, '#1f9d55', 26); snowCap(x + 36, y - 3, w - 72, 18); drawBow(0, y + 4, 1.25);
+  text('YOUR SCORES ARE BACK!', 0, y + 130, 82, '#ffffff', 'center', '900', 24);
+  text('Santa talked to the Grinch, and his heart grew three sizes.', 0, y + 215, 34, '#ffe9a0', 'center', '700');
+  text(left ? `He gave back ${left === 1 ? 'the last score' : `all ${left} scores`} he still had.` : 'You had already won back every score yourself!', 0, y + 285, 34, '#ffffff', 'center', '700');
+  text('Every name is back on your leaderboard,', 0, y + 385, 32, '#ffffff', 'center', '600'); text('along with the games you played at Christmas.', 0, y + 430, 32, '#ffffff', 'center', '600');
+  ctx.restore();
+  if (time > 0.5) button('helloGo', LITE ? "LET'S PLAY!" : "LET'S PLAY!  (press Space)", CX - 230, 770, 460, 74, C.gold, true, 32);
+}
 function xmasLeft() {   // until midnight at the end of December 26, by the player's own clock
   const now = new Date(), m = Math.max(0, Math.ceil((new Date(now.getFullYear(), 11, 27) - now) / 60000)), d = Math.floor(m / 1440), h = Math.floor(m / 60) % 24, s = (n, w) => `${n} ${w}${n === 1 ? '' : 'S'}`;
   return d ? `${s(d, 'DAY')} ${s(h, 'HOUR')}` : h ? `${s(h, 'HOUR')} ${s(m % 60, 'MINUTE')}` : s(m, 'MINUTE');
@@ -3505,7 +3547,13 @@ function drawHello() {
   text('DECEMBER 24 TO DECEMBER 26', 0, y + 256, 38, XC.frost, 'center', '900'); text(`ENDS IN ${xmasLeft()}`, 0, y + 299, 25, '#ffffff', 'center', '800');
   const rows = [[(a, b) => drawPresent(a, b, 1.9), 'Pick one of three presents after each round'], [(a, b) => drawTreePeg(a, b + 4, 1.9, 0), 'Four Christmas cards to win'],
     [(a, b) => drawStocking(a, b, 0.62), 'Open a free present at the start of every game'], [(a, b) => drawGrinch(a, b + 4, 0.52), 'Watch out for the Grinch and his dirty tricks!']];
-  rows.forEach(([icon, line], i) => { const ry = y + 382 + i * 70; icon(-440, ry); text(line, -385, ry, 32, i === 3 ? '#b9e87c' : '#ffffff', 'left', '700'); });
+  const st = stolenIds().length;   // the Grinch has their scores: a box of its own (user, 2026-12-24)
+  rows.forEach(([icon, line], i) => { const ry = y + (st ? 370 + i * 55 : 382 + i * 70); icon(-440, ry); text(line, -385, ry, st ? 30 : 32, i === 3 ? '#b9e87c' : '#ffffff', 'left', '700'); });
+  if (st) {
+    rrect(-540, y + 576, 1080, 112, 24); ctx.fillStyle = 'rgba(10,30,8,0.85)'; ctx.fill(); ctx.lineWidth = 4; ctx.strokeStyle = '#8fd14a'; ctx.stroke();
+    fitText('THE GRINCH STOLE YOUR LEADERBOARD SCORES!', 0, y + 612, 38, 1030, '#b9e87c', 'center', '900', 14);
+    fitText("It's your job to earn them back. Every new level you clear wins one back!", 0, y + 657, 28, 1030, '#ffffff', 'center', '700');
+  }
   ctx.restore();
   if (time > 0.5) button('helloGo', LITE ? "LET'S PLAY!" : "LET'S PLAY!  (press Space)", CX - 230, 862, 460, 74, C.gold, true, 32);
 }
@@ -3658,6 +3706,7 @@ function drawPresents() {
       const can = gems >= PERK_COST[0];
       text('or leave them wrapped and', CX, RR_Y - 58, 22, 'rgba(255,255,255,0.6)', 'center', '700');
       button('spin', can ? 'SPIN THE PERK WHEEL  (press W)' : `PERK WHEEL: NEEDS ${PERK_COST[0]} GEMS`, CX - 220, RR_Y - 30, 440, RR_H, C.gold, !locked && can, 27);
+      drawWonNote(RR_Y + 76);
     }
     return;
   }
@@ -3848,7 +3897,7 @@ function drawWheel() {
 // ---------- Screens ----------
 function overlay() { ctx.fillStyle = 'rgba(3,10,18,0.8)'; ctx.fillRect(0, 0, W, H); if (XMAS) xmasBackdrop(); }
 function drawScreens() {
-  if (state === 'hello') drawHello();
+  if (state === 'hello') { if (XMAS) drawHello(); else drawScoresBack(); }
   else if (state === 'title') {
     overlay();
     const bob = Math.sin(time * 2) * 8;
@@ -3857,14 +3906,13 @@ function drawScreens() {
     text('DROP', CX, 430 + bob, 180, XMAS ? '#3ddc84' : C.gold, 'center', '900', 40);
     text('Drop chips, clone them on pink, double them on gold.', CX, 570, 38, '#ffffff', 'center', '600');
     text('Score on every bounce, beat each round\'s goal, then pick an upgrade and build your board.', CX, 620, 30, 'rgba(255,255,255,0.75)', 'center', '500');
-    const bw = 262, gp = 20, bx = CX - (6 * bw + 5 * gp) / 2;
+    const bw = 300, gp = 24, bx = CX - (5 * bw + 4 * gp) / 2;
     button('play', 'PLAY', bx, 700, bw, 80, C.gold, true, 40);
-    button('tut', 'HOW TO PLAY', bx + (bw + gp), 700, bw, 80, C.teal, true, 28);
-    button('cards', 'ALL CARDS', bx + 2 * (bw + gp), 700, bw, 80, C.violet, true, 28);
-    button('shop', 'GEM SHOP', bx + 3 * (bw + gp), 700, bw, 80, '#3fd8ff', true, 28);
-    button('board', 'LEADERBOARD', bx + 4 * (bw + gp), 700, bw, 80, C.pink, true, 28);
-    button('settings', 'SETTINGS', bx + 5 * (bw + gp), 700, bw, 80, '#9fb3c8', true, 28);
-    if (!LITE) text('Space play  ·  H how to play  ·  C all cards  ·  G gem shop  ·  L leaderboard  ·  O settings', CX, 820, 24, 'rgba(255,255,255,0.55)', 'center', '600');
+    button('cards', 'ALL CARDS', bx + 1 * (bw + gp), 700, bw, 80, C.violet, true, 28);
+    button('shop', 'GEM SHOP', bx + 2 * (bw + gp), 700, bw, 80, '#3fd8ff', true, 28);
+    button('board', 'LEADERBOARD', bx + 3 * (bw + gp), 700, bw, 80, C.pink, true, 28);
+    button('settings', 'SETTINGS', bx + 4 * (bw + gp), 700, bw, 80, '#9fb3c8', true, 28);
+    if (!LITE) text('Space play  ·  C all cards  ·  G gem shop  ·  L leaderboard  ·  O settings', CX, 820, 24, 'rgba(255,255,255,0.55)', 'center', '600');
     if (best > 0) text(`Best run: ${money(best)}  ·  ${'reached ' + lvlName(Math.max(1, bestLevel)).toLowerCase()}`, CX, 890, 28, 'rgba(255,255,255,0.7)', 'center', '600');
   } else if (state === 'over') {
     overlay();
@@ -3919,7 +3967,8 @@ function drawSettings() {
   button('volUp', '+', SET_TX + SET_TW + 60, ty - 40, 80, 80, C.teal, true, 48);
   text(on ? `${volume}%` : `SOUND OFF  (${volume}%)`, CX, ty + 80, 40, on ? '#ffffff' : C.pink, 'center', '900');
   button('volMute', `${muted ? 'TURN SOUND ON' : 'TURN SOUND OFF'}${LITE ? '' : '  (press S)'}`, CX - 240, py + 410, 480, 70, muted ? C.pink : C.teal, true, 26);
-  button('news', LITE ? "WHAT'S NEW" : "WHAT'S NEW  (press N)", CX - 240, py + 505, 480, 70, C.violet, true, 26);
+  button('tut', LITE ? 'HOW TO PLAY' : 'HOW TO PLAY  (press H)', CX - 460, py + 505, 440, 70, C.teal, true, 26);
+  button('news', LITE ? "WHAT'S NEW" : "WHAT'S NEW  (press N)", CX + 20, py + 505, 440, 70, C.violet, true, 26);
   if (!LITE) text('Left and Right arrows change the volume  ·  C shows all the cards any time  ·  O opens Settings', CX, py + 616, 22, 'rgba(255,255,255,0.55)', 'center', '600');
   button('setClose', LITE ? 'CLOSE' : 'CLOSE  (press B)', CX - 200, py + 662, 400, 70, C.gold, true, 28);
 }
@@ -4092,7 +4141,12 @@ function newsX(bx, by, bw) {
 function drawLeaderboard() {
   ctx.fillStyle = 'rgba(3,10,18,0.9)'; ctx.fillRect(0, 0, W, H); if (XMAS) xmasBackdrop();
   text('LEADERBOARD', CX, 120, 86, C.pink, 'center', '900', 30);
-  text('The 10 best games on this device', CX, 196, 30, 'rgba(255,255,255,0.75)', 'center', '600');
+  const gone = stolenIds();
+  if (gone.length) {
+    text(`HA HA! ${gone.length === 1 ? 'THIS SCORE IS' : 'THESE SCORES ARE'} MINE NOW!`, CX, 190, 34, '#b9e87c', 'center', '900', 12);
+    drawGrinch(CX - 470, 140, 1.15);
+    text(`Clear level ${robbed.won + 1} to win the next one back. Santa will bring the rest home on December 27.`, CX, 1006, 28, '#ffffff', 'center', '700');
+  } else text('The 10 best games on this device', CX, 196, 30, 'rgba(255,255,255,0.75)', 'center', '600');
   box(CX - 660, 240, 1320, 630, null);
   const cR = CX - 600, cN = CX - 530, cT = CX + 160, cL = CX + 210, cD = CX + 610;
   text('#', cR, 285, 22, C.gold, 'left', '800'); text('NAME', cN, 285, 22, C.gold, 'left', '800');
@@ -4104,7 +4158,8 @@ function drawLeaderboard() {
     if (mine) { rrect(CX - 630, y - 24, 1260, 48, 12); ctx.fillStyle = 'rgba(255,197,61,0.16)'; ctx.fill(); }
     const col = i === 0 ? C.gold : '#ffffff';
     text(String(i + 1), cR, y, 30, col, 'left', '900');
-    fitText(e.name, cN, y, 30, 380, col, 'left', '800');
+    if (gone.includes(e.id)) { drawGrinch(cN + 15, y + 3, 0.27); text('THE GRINCH', cN + 44, y, 30, '#8fd14a', 'left', '900'); }
+    else fitText(e.name, cN, y, 30, 380, col, 'left', '800');
     fitText(money(e.total), cT, y, 30, 300, col, 'right', '900');
     fitText(reachedName(e.reached), cL, y, 26, 250, 'rgba(255,255,255,0.75)', 'left', '600');
     text(e.date, cD, y, 24, 'rgba(255,255,255,0.6)', 'right', '600');
@@ -4234,7 +4289,7 @@ function drawTut() {
   }
   for (let i = 0; i < TUT.length; i++) { ctx.beginPath(); ctx.arc(CX + (i - (TUT.length - 1) / 2) * 30, 952, 8, 0, Math.PI * 2); ctx.fillStyle = i === tutPage ? C.gold : 'rgba(255,255,255,0.2)'; ctx.fill(); }
   if (tutPage > 0) button('tutBack', '←  BACK', CX - 720, 922, 260, 60, C.teal, true, 26);
-  button('tutNext', last ? (tutThen === 'play' ? "LET'S PLAY!" : 'DONE') : 'NEXT  →', CX + 460, 922, 260, 60, C.gold, true, 26);
+  button('tutNext', last ? 'DONE' : 'NEXT  →', CX + 460, 922, 260, 60, C.gold, true, 26);
   if (!last) button('tutSkip', 'SKIP', CX + 560, 122, 160, 50, 'rgba(255,255,255,0.4)', true, 22);
 }
 
@@ -4292,4 +4347,5 @@ function drawFrame(now) {
 slots = makeSlots();
 // once a day on the website; every time in the Windows copy (user, 2026-12-24)
 if (XMAS && (XMAS_FORCED || (window.chrome && chrome.webview) || localStorage.getItem('pegdrop.xmasHello') !== helloDay())) state = 'hello';
+else if (scoresBack()) state = 'hello';   // the Grinch gives the scores back
 requestAnimationFrame(frame);
