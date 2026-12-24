@@ -3519,10 +3519,9 @@ function drawCoalLump(x, y, k = 1) {
   ctx.fillStyle = '#3c404d'; ctx.beginPath(); ctx.moveTo(-6, -10); ctx.lineTo(3, -11); ctx.lineTo(0, -3); ctx.lineTo(-11, -3); ctx.closePath(); ctx.fill();
   ctx.fillStyle = '#282b35'; ctx.beginPath(); ctx.moveTo(3, -11); ctx.lineTo(10, -6); ctx.lineTo(6, 3); ctx.lineTo(0, -3); ctx.closePath(); ctx.fill(); ctx.restore();
 }
-// ---------- The welcome banner (user, 2026-12-23): what's on and until when, once a day while Christmas lasts ----------
-const helloDay = () => { const d = new Date(); return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}b`; };   // b: the stolen scores were added, so everyone sees it again
+// ---------- The welcome banner (user, 2026-12-23): what's on and until when, every time the game opens while Christmas lasts ----------
 function closeHello() {
-  if (XMAS) localStorage.setItem('pegdrop.xmasHello', helloDay()); else if (robbed) { robbed.told = true; localStorage.setItem('pegdrop.grinch', JSON.stringify(robbed)); }
+  if (!XMAS && robbed) { robbed.told = true; localStorage.setItem('pegdrop.grinch', JSON.stringify(robbed)); }
   state = 'title';
 }
 function drawScoresBack() {   // the first time the game opens after Christmas
@@ -3556,12 +3555,15 @@ function drawHello() {
   text('DECEMBER 24 TO DECEMBER 26', 0, y + 256, 38, XC.frost, 'center', '900'); text(`ENDS IN ${xmasLeft()}`, 0, y + 299, 25, '#ffffff', 'center', '800');
   const rows = [[(a, b) => drawPresent(a, b, 1.9), 'Pick one of three presents after each round'], [(a, b) => drawTreePeg(a, b + 4, 1.9, 0), 'Four Christmas cards to win'],
     [(a, b) => drawStocking(a, b, 0.62), 'Open a free present at the start of every game'], [(a, b) => drawGrinch(a, b + 4, 0.52), 'Watch out for the Grinch and his dirty tricks!']];
-  const st = stolenIds().length;   // the Grinch has their scores: a box of its own (user, 2026-12-24)
-  rows.forEach(([icon, line], i) => { const ry = y + (st ? 370 + i * 55 : 382 + i * 70); icon(-440, ry); text(line, -385, ry, st ? 30 : 32, i === 3 ? '#b9e87c' : '#ffffff', 'left', '700'); });
-  if (st) {
+  // the Grinch and the leaderboard: a box of its own (user, 2026-12-24), true for whatever this browser has saved
+  const [gHead, gLine] = stolenIds().length ? ['THE GRINCH STOLE YOUR LEADERBOARD SCORES!', "It's your job to earn them back. Every new level you clear wins one back!"]
+    : robbed && robbed.ids.length ? ['YOU BEAT THE GRINCH!', 'He has none of your leaderboard scores left.']
+    : ['THE GRINCH IS STEALING LEADERBOARD SCORES!', 'Yours was empty when he came, so he got nothing. New scores are safe from him!'];
+  rows.forEach(([icon, line], i) => { const ry = y + 370 + i * 55; icon(-440, ry); text(line, -385, ry, 30, i === 3 ? '#b9e87c' : '#ffffff', 'left', '700'); });
+  {
     rrect(-540, y + 576, 1080, 112, 24); ctx.fillStyle = 'rgba(10,30,8,0.85)'; ctx.fill(); ctx.lineWidth = 4; ctx.strokeStyle = '#8fd14a'; ctx.stroke();
-    fitText('THE GRINCH STOLE YOUR LEADERBOARD SCORES!', 0, y + 612, 38, 1030, '#b9e87c', 'center', '900', 14);
-    fitText("It's your job to earn them back. Every new level you clear wins one back!", 0, y + 657, 28, 1030, '#ffffff', 'center', '700');
+    fitText(gHead, 0, y + 612, 38, 1030, '#b9e87c', 'center', '900', 14);
+    fitText(gLine, 0, y + 657, 28, 1030, '#ffffff', 'center', '700');
   }
   ctx.restore();
   if (time > 0.5) button('helloGo', LITE ? "LET'S PLAY!" : "LET'S PLAY!  (press Space)", CX - 230, 862, 460, 74, C.gold, true, 32);
@@ -4381,8 +4383,8 @@ function drawFrame(now) {
   placeNameBox();
 }
 slots = makeSlots();
-// once a day on the website; every time in the Windows copy (user, 2026-12-24)
-if (XMAS && (XMAS_FORCED || (window.chrome && chrome.webview) || localStorage.getItem('pegdrop.xmasHello') !== helloDay())) state = 'hello';
+// every time the game is opened, website and Windows copy (user, 2026-12-24)
+if (XMAS) state = 'hello';
 refundTrap();
 if (scoresBack()) state = 'hello';   // the Grinch gives the scores back
 requestAnimationFrame(frame);
