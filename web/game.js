@@ -528,7 +528,7 @@ function placeNameBox() {
   }
 }
 function drawNameScreen() {
-  ctx.fillStyle = 'rgba(3,10,18,0.9)'; ctx.fillRect(0, 0, W, H); if (XMAS) xmasBackdrop();
+  dim(0.9); if (XMAS) xmasBackdrop();
   text("WHO'S PLAYING?", CX, 300, 90, C.gold, 'center', '900', 30);
   text('Type your name. It goes on the leaderboard when the game ends.', CX, 400, 30, 'rgba(255,255,255,0.75)', 'center', '600');
   button('nameBack', 'BACK', CX - 320, 600, 300, 72, C.teal, true, 30);
@@ -1902,7 +1902,7 @@ function drawSlotSym(id, x, y) {
   fitText(SLOT_SYMS[id], x, y + 42, 22, 176, '#ffffff', 'center', '900');
 }
 function drawJackpot() {
-  ctx.fillStyle = 'rgba(3,10,18,0.96)'; ctx.fillRect(0, 0, W, H); if (XMAS) xmasBackdrop();
+  dim(0.96); if (XMAS) xmasBackdrop();
   // the lit sign on top, ringed with chasing bulbs (they race while the reels spin and after a win)
   const sl = CX - 400, st = 8, sw = 800, sh2 = 104, fast = jp.phase !== 'aim' && !(jp.phase === 'done' && jp.prize.kind === 'miss');
   rrect(sl, st, sw, sh2, 26); const sg = ctx.createLinearGradient(0, st, 0, st + sh2); sg.addColorStop(0, '#b3121f'); sg.addColorStop(1, '#5a0710'); ctx.fillStyle = sg; ctx.fill();
@@ -3623,13 +3623,6 @@ function drawBigPresent(x, y, k, rot = 0, lift = 0) {
 }
 // Opening a present, shared by the three presents and the one at the start: t = seconds since it was picked
 const giftRar = u => RARITY[u.r] || (u === HEART ? HEART_RAR : COAL_RAR);
-function giftRays(u, t) {   // rays of light turn behind the card
-  if (t <= GIFT_SHAKE) return;
-  ctx.save(); ctx.translate(CX, CARD_Y + CARD_H / 2 + 10);
-  ctx.rotate(time * 0.25); ctx.globalAlpha = Math.min(0.3, t - GIFT_SHAKE) * (0.6 + 0.13 * u.r); ctx.fillStyle = giftRar(u).color; ctx.beginPath();
-  for (let i = 0; i < 12; i++) { const a = i * Math.PI / 6; ctx.moveTo(0, 0); ctx.lineTo(Math.cos(a - 0.1) * 400, Math.sin(a - 0.1) * 400); ctx.lineTo(Math.cos(a + 0.1) * 400, Math.sin(a + 0.1) * 400); ctx.closePath(); }
-  ctx.fill(); ctx.restore();
-}
 function giftOpening(u, t, x0, mid, hov) {
   if (t < GIFT_SHAKE) {   // it slides to the middle and shakes harder and harder, with a glow in the card's rarity colour
     const q = t / GIFT_SHAKE, x = x0 + (CX - x0) * Math.min(1, q * 2.5), glow = ctx.createRadialGradient(x, mid, 20, x, mid, 260);
@@ -3676,9 +3669,8 @@ function takeStart() {
   addGems(25); lastPick = GEMS25.name; startLevel(); banner.pick = GEMS25.name;
 }
 function drawStart() {
-  ctx.fillStyle = 'rgba(3,10,18,0.8)'; ctx.fillRect(0, 0, W, H); xmasBackdrop();
+  dim(0.8); xmasBackdrop();
   const { u, at, born } = startGift, mid = CARD_Y + CARD_H / 2 + 10, t = time - at;
-  if (at >= 0) giftRays(u, t);
   text('A PRESENT TO START YOUR GAME', CX, 140, 60, XC.frost, 'center', '900');
   if (at < 0) {
     const inn = easeBack((time - born) / 0.6), hop = Math.max(0, Math.sin(time * 2.4)) ** 8;
@@ -3721,8 +3713,7 @@ function still(key, x, y, w, h, draw) {   // draw() paints around 0, 0
   ctx.drawImage(c, x - w / 2, y - h / 2, w, h);
 }
 function drawPresents() {
-  ctx.fillStyle = 'rgba(3,10,18,0.8)'; ctx.fillRect(0, 0, W, H); xmasBackdrop();
-  if (pres.open >= 0) giftRays(offers[pres.open], time - pres.at);
+  dim(0.8); xmasBackdrop();
   fitText(`${lvlName(level - 1)} CLEARED!`, CX, 124, 66, W - 200, XMAS ? XC.frost : C.gold, 'center', '900', 28);
   clearedLine();
   const mid = CARD_Y + CARD_H / 2 + 10, px = i => cardX(i) + CARD_W / 2, open = pres.open, t = time - pres.at, locked = time - upgradeAt < CARD_LOCK;
@@ -3787,7 +3778,7 @@ function drawSack(x, y, k) {
 }
 function drawCards() {
   if (XMAS) { drawPresents(); return; }
-  ctx.fillStyle = 'rgba(3,10,18,0.8)'; ctx.fillRect(0, 0, W, H); if (XMAS) xmasBackdrop();
+  dim(0.8); if (XMAS) xmasBackdrop();
   fitText(`${lvlName(level - 1)} CLEARED!`, CX, 140, 72, W - 200, XMAS ? XC.frost : C.gold, 'center', '900', 28);
   clearedLine(214);
   const locked = time - upgradeAt < CARD_LOCK;
@@ -3835,7 +3826,7 @@ function drawCard(u, x, y, hov, i) {   // i < 0: no "press N" line (the card lis
 // ---------- Death Match wheel ----------
 const WHEEL_COLORS = ['#ff8a3d', '#7a2bd6', C.pink, '#1688c8', '#0f8f86', '#b0206a', '#d9a400', '#3d4fd6'];
 function drawWheel() {
-  ctx.fillStyle = 'rgba(3,10,18,0.86)'; ctx.fillRect(0, 0, W, H); if (XMAS) xmasBackdrop();
+  dim(0.86); if (XMAS) xmasBackdrop();
   const wx = CX, wy = 585, r = 300, first = wheel.first, pk = wheel.perk, cols = XMAS ? WREATH_COLORS : pk ? PERK_LEVEL_COLORS[wheel.lvl] : WHEEL_COLORS;
   if (pk) {
     text('PERK WHEEL', CX, 100, 96, C.gold, 'center', '900', 34);
@@ -3933,7 +3924,9 @@ function drawWheel() {
 }
 
 // ---------- Screens ----------
-function overlay() { ctx.fillStyle = 'rgba(3,10,18,0.8)'; ctx.fillRect(0, 0, W, H); if (XMAS) xmasBackdrop(); }
+// darkens the whole window, not just the 1920x1080 game area, so nothing stays bright at the edges (user, 2026-12-24)
+function dim(a) { ctx.fillStyle = `rgba(3,10,18,${a})`; ctx.fillRect(-offX / scale - 2, -offY / scale - 2, cv.width / scale + 4, cv.height / scale + 4); }
+function overlay() { dim(0.8); if (XMAS) xmasBackdrop(); }
 function drawScreens() {
   if (state === 'hello') { if (XMAS) drawHello(); else drawScoresBack(); }
   else if (state === 'title') {
@@ -4059,7 +4052,7 @@ function drawGems() {
 // ---------- Gem shop ----------
 const SH_W = 440, SH_H = 270, SH_GAP = 40, SH_Y = 250;
 function drawShop() {
-  ctx.fillStyle = 'rgba(3,10,18,0.9)'; ctx.fillRect(0, 0, W, H); if (XMAS) xmasBackdrop();
+  dim(0.9); if (XMAS) xmasBackdrop();
   text('GEM SHOP', CX, 120, 86, '#3fd8ff', 'center', '900', 30);
   text(shopFrom === 'over' ? 'Perks count straight away if you continue this game. They reset when a game ends with no continue.' : RUN_STATES.includes(shopFrom) ? 'Perks count in this game from the next round. They reset when a game ends with no continue.' : 'Perks start with your next game. They reset when a game ends with no continue.', CX, 196, 30, 'rgba(255,255,255,0.75)', 'center', '600');
   SHOP.forEach((it, i) => {
@@ -4102,7 +4095,7 @@ const CAT_PER = 10, CAT_K = 0.7;
 let catPage = 0;
 const catPages = () => Math.ceil(CATALOG.length / CAT_PER);
 function drawCatalog() {
-  ctx.fillStyle = 'rgba(3,10,18,0.92)'; ctx.fillRect(0, 0, W, H); if (XMAS) xmasBackdrop();
+  dim(0.92); if (XMAS) xmasBackdrop();
   text('ALL THE CARDS', CX, 92, 72, C.gold, 'center', '900', 26);
   text(`Page ${catPage + 1} of ${catPages()}  ·  ★ common  ★★ rare  ★★★ very rare  ★★★★ ultra rare  ★★★★★ legendary`, CX, 152, 24, 'rgba(255,255,255,0.7)', 'center', '600');
   const cw = CARD_W * CAT_K, ch = CARD_H * CAT_K, gap = 28, x0 = CX - (5 * cw + 4 * gap) / 2;
@@ -4118,7 +4111,7 @@ function drawCatalog() {
 
 // ---------- Game update box ----------
 function drawNews() {
-  ctx.fillStyle = 'rgba(3,10,18,0.9)'; ctx.fillRect(0, 0, W, H); if (XMAS) xmasBackdrop();
+  dim(0.9); if (XMAS) xmasBackdrop();
   const bw = 1300, bh = 900, bx = CX - bw / 2, by = 80;
   box(bx, by, bw, bh, null);
   text("WHAT'S NEW", CX, by + 90, 92, C.gold, 'center', '900', 30);
@@ -4177,7 +4170,7 @@ function newsX(bx, by, bw) {
 
 // ---------- Leaderboard ----------
 function drawLeaderboard() {
-  ctx.fillStyle = 'rgba(3,10,18,0.9)'; ctx.fillRect(0, 0, W, H); if (XMAS) xmasBackdrop();
+  dim(0.9); if (XMAS) xmasBackdrop();
   text('LEADERBOARD', CX, 120, 86, C.pink, 'center', '900', 30);
   const gone = stolenIds();
   if (gone.length) {
@@ -4305,7 +4298,7 @@ const TUT = [
     } },
 ];
 function drawTut() {
-  ctx.fillStyle = 'rgba(3,10,18,0.92)'; ctx.fillRect(0, 0, W, H); if (XMAS) xmasBackdrop();
+  dim(0.92); if (XMAS) xmasBackdrop();
   box(CX - 760, 100, 1520, 900, null);
   const pg = TUT[tutPage], last = tutPage === TUT.length - 1;
   text(`HOW TO PLAY  ·  ${tutPage + 1} OF ${TUT.length}`, CX, 150, 24, C.teal, 'center', '800');
