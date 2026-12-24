@@ -2352,8 +2352,7 @@ function drawWreath(r) {
       ctx = wreathArt.getContext('2d'); ctx.translate(S / 2, S / 2);
       ctx.beginPath(); ctx.arc(0, 0, r + 23, 0, Math.PI * 2); ctx.lineWidth = 36; ctx.strokeStyle = '#0a3a21'; ctx.stroke();
       needles(() => { const a = Math.random() * Math.PI * 2, q = r + 8 + Math.random() * 30; return [Math.cos(a) * q, Math.sin(a) * q, a + Math.PI / 2 + (Math.random() - 0.5) * 2.4]; }, 3600, 17);
-      ctx.fillStyle = 'rgba(244,250,255,0.9)';   // snow lies on the upper side
-      for (let i = 0; i < 230; i++) { const a = -Math.PI / 2 + (Math.random() - 0.5) * 2.7, q = r + 18 + Math.random() * 26; ctx.beginPath(); ctx.ellipse(Math.cos(a) * q, Math.sin(a) * q, 3 + Math.random() * 6, 2 + Math.random() * 2.5, 0, 0, Math.PI * 2); ctx.fill(); }
+      // (no snow on it: user, 2026-12-24, it looked like white specks)
       for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3; ctx.save(); ctx.translate(Math.cos(a) * (r + 24), Math.sin(a) * (r + 24)); ctx.rotate(a + 0.9); drawHolly(0, 0, 0.95); ctx.restore(); }
     } finally { ctx = old; }
   }
