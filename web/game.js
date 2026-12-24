@@ -2063,7 +2063,7 @@ function text(str, x, y, size, color, align = 'center', weight = '700', glow = 0
   if (LITE) str = touchWords(String(str));
   ctx.font = `${weight} ${size}px ${FONT}`;
   ctx.textAlign = align; ctx.textBaseline = 'middle';
-  if (glow) { ctx.shadowColor = color; ctx.shadowBlur = glow; }
+  // no glow on any text (user, 2026-12-24): not needed, and slow on older devices. The glow number callers pass does nothing now.
   ctx.fillStyle = color; ctx.fillText(str, x, y);
   ctx.shadowBlur = 0;
 }
@@ -3708,6 +3708,16 @@ function drawTrap(x, y, t) {   // a candy cane cage drops over him, and he is no
   for (const b of [top, top + 134]) { rrect(x - w - 10, b, 2 * w + 20, 15, 7); ctx.fillStyle = '#d99a24'; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = '#fff0b8'; ctx.stroke(); }
   ctx.lineWidth = 6; ctx.strokeStyle = '#ffd76a'; ctx.beginPath(); ctx.arc(x, top, 10, Math.PI, 0); ctx.stroke();
 }
+// A picture drawn once and reused, not moving at all (user, 2026-12-24: the moving Grinch line could slow older devices down)
+const stills = {};
+function still(key, x, y, w, h, draw) {   // draw() paints around 0, 0
+  let c = stills[key];
+  if (!c) {
+    const old = ctx, t = time, z = 2; c = stills[key] = document.createElement('canvas'); c.width = w * z; c.height = h * z;
+    try { ctx = c.getContext('2d'); ctx.scale(z, z); ctx.translate(w / 2, h / 2); time = 0.14; draw(); } finally { ctx = old; time = t; }
+  }
+  ctx.drawImage(c, x - w / 2, y - h / 2, w, h);
+}
 function drawPresents() {
   ctx.fillStyle = 'rgba(3,10,18,0.8)'; ctx.fillRect(0, 0, W, H); xmasBackdrop();
   if (pres.open >= 0) giftRays(offers[pres.open], time - pres.at);
@@ -3716,8 +3726,9 @@ function drawPresents() {
   const mid = CARD_Y + CARD_H / 2 + 10, px = i => cardX(i) + CARD_W / 2, open = pres.open, t = time - pres.at, locked = time - upgradeAt < CARD_LOCK;
   if (open < 0) {
     const grinch = offers.some((u, i) => isTrick(u) && !pres.gone.includes(i));
-    fitText(grinch ? 'HA HA! ONE OF THESE HIDES A DIRTY TRICK!' : pres.heart ? 'A PRESENT FROM THE GRINCH!' : pres.fresh ? 'THREE NEW PRESENTS!' : pres.gone.length ? 'PICK ANOTHER PRESENT!' : 'PICK A PRESENT!', CX, 250, 46 + 2 * Math.sin(time * 4), 900, grinch ? '#b9e87c' : '#ffffff', 'center', '900', 20);
-    if (grinch) { const up = easeBack((time - upgradeAt - 0.4) / 0.5); if (up > 0) { drawGrinch(1545, 300 + 60 * (1 - up), 1.35 * up); } }
+    const head = grinch ? 'HA HA! ONE OF THESE HIDES A DIRTY TRICK!' : pres.heart ? 'A PRESENT FROM THE GRINCH!' : pres.fresh ? 'THREE NEW PRESENTS!' : pres.gone.length ? 'PICK ANOTHER PRESENT!' : 'PICK A PRESENT!';
+    still(head, CX, 250, 1000, 110, () => fitText(head, 0, 0, 46, 900, grinch ? '#b9e87c' : '#ffffff', 'center', '900', 20));
+    if (grinch) still('grinch', 1545, 300, 220, 260, () => drawGrinch(0, 0, 1.35));
     offers.forEach((u, i) => {
       if (pres.gone.includes(i)) { ctx.globalAlpha = 0.45; drawBigPresent(px(i), mid, 1, 0, 1); ctx.globalAlpha = 1; text('ALREADY OPENED', px(i), mid + 150, 20, 'rgba(255,255,255,0.5)', 'center', '800'); return; }
       const hov = hoverCard === i, inn = easeBack((time - upgradeAt - i * 0.15) / 0.5); if (inn <= 0) return;
