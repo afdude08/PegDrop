@@ -3165,9 +3165,9 @@ function drawGrin() {
   ctx.restore();
 }
 // my own grumpy green face: shaggy, heavy brows, a very wide grin, and a Santa hat. Always laughing.
-function drawGrinch(x, y, k = 1) {
-  const j = Math.abs(Math.sin(time * 11)), f = '#79b83a', d = '#4f8424', l = '#a5d964';
-  ctx.save(); ctx.translate(x, y - 4 * j * k); ctx.rotate(Math.sin(time * 5.5) * 0.05); ctx.scale(k, k);
+function drawGrinch(x, y, k = 1, angry = false) {
+  const j = angry ? 0 : Math.abs(Math.sin(time * 11)), f = '#79b83a', d = '#4f8424', l = '#a5d964';
+  ctx.save(); ctx.translate(x, y - 4 * j * k); ctx.rotate(angry ? Math.sin(time * 26) * 0.012 : Math.sin(time * 5.5) * 0.05); ctx.scale(k, k);
   ctx.fillStyle = d; ctx.beginPath();   // shaggy fur round the face
   for (let i = 0; i <= 44; i++) { const a = i / 44 * Math.PI * 2, q = i % 2 ? 1 : 1.17; ctx.lineTo(Math.cos(a) * 50 * q, Math.sin(a) * 47 * q + 4); }
   ctx.fill();
@@ -3180,6 +3180,15 @@ function drawGrinch(x, y, k = 1) {
     ctx.fillStyle = '#35600f'; ctx.beginPath(); ctx.moveTo(s * 4, -10); ctx.quadraticCurveTo(s * 18, -26, s * 38, -27); ctx.lineTo(s * 32, -19); ctx.quadraticCurveTo(s * 16, -19, s * 5, -4); ctx.closePath(); ctx.fill();
   }
   ctx.fillStyle = d; ctx.beginPath(); ctx.ellipse(0, 3, 6, 4, 0, 0, Math.PI * 2); ctx.fill();
+  if (angry) {   // a scowl with gritted teeth, and a furrowed forehead
+    ctx.beginPath(); ctx.moveTo(-29, 38); ctx.quadraticCurveTo(-20, 13, 0, 13); ctx.quadraticCurveTo(20, 13, 29, 38); ctx.quadraticCurveTo(0, 26, -29, 38); ctx.closePath();
+    ctx.fillStyle = '#fff7cf'; ctx.fill(); ctx.save(); ctx.clip(); ctx.strokeStyle = '#6b5a2a'; ctx.lineWidth = 1.8;
+    for (let i = -3; i <= 3; i++) { ctx.beginPath(); ctx.moveTo(i * 7.5, 8); ctx.lineTo(i * 7.5, 42); ctx.stroke(); }
+    ctx.beginPath(); ctx.moveTo(-30, 33); ctx.quadraticCurveTo(0, 12, 30, 33); ctx.stroke(); ctx.restore();
+    ctx.lineWidth = 2.8; ctx.strokeStyle = '#2c4f0c'; ctx.stroke();
+    ctx.lineWidth = 2.4; ctx.lineCap = 'round'; for (const s of [-1, 1]) { ctx.beginPath(); ctx.moveTo(s * 3, -13); ctx.lineTo(s * 5, -22); ctx.stroke(); } ctx.lineCap = 'butt';
+    drawSantaHat(2, -34, 1.05, -0.12); ctx.restore(); return;
+  }
   const o = 10 + 9 * j;   // the laugh
   ctx.beginPath(); ctx.moveTo(-34, 10); ctx.quadraticCurveTo(0, 20, 34, 10); ctx.quadraticCurveTo(26, 22 + o * 1.35, 0, 23 + o); ctx.quadraticCurveTo(-26, 22 + o * 1.35, -34, 10); ctx.closePath();
   ctx.fillStyle = '#3a0a10'; ctx.fill(); ctx.save(); ctx.clip();
@@ -3187,6 +3196,66 @@ function drawGrinch(x, y, k = 1) {
   ctx.fillStyle = '#fff7cf'; for (let i = -4; i <= 4; i++) { const ty = 15 - Math.abs(i) * 0.9; ctx.beginPath(); ctx.moveTo(i * 7 - 3.5, ty - 6); ctx.lineTo(i * 7 + 3.5, ty - 6); ctx.lineTo(i * 7 + 2.4, ty + 5); ctx.lineTo(i * 7 - 2.4, ty + 5); ctx.closePath(); ctx.fill(); }
   ctx.restore(); ctx.lineWidth = 2.4; ctx.strokeStyle = '#35600f'; ctx.stroke();
   drawSantaHat(2, -34, 1.05, -0.12); ctx.restore();
+}
+// ---------- Santa and the Grinch, head to toe, on the welcome banner (user, 2026-12-24). x, y: between the feet ----------
+function limb(pts, w, color) {
+  ctx.strokeStyle = color; ctx.lineWidth = w; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  ctx.beginPath(); ctx.moveTo(pts[0], pts[1]); ctx.quadraticCurveTo(pts[2], pts[3], pts[4], pts[5]); ctx.stroke(); ctx.lineCap = 'butt'; ctx.lineJoin = 'miter';
+}
+const oval = (x, y, a, b, color, r = 0) => { ctx.fillStyle = color; ctx.beginPath(); ctx.ellipse(x, y, a, b, r, 0, Math.PI * 2); ctx.fill(); };
+function drawSantaFull(x, y, k = 1) {
+  const bob = Math.sin(time * 2.4) * 4, wv = Math.sin(time * 6) * 14, red = '#d3202f', dk = '#9c1420', fur = '#f7fbff', skin = '#f6c9a4';
+  ctx.save(); ctx.translate(x, y); ctx.scale(k, k);
+  oval(0, 4, 150, 26, '#dfeefa');
+  for (const s of [-1, 1]) {   // legs and boots
+    limb([s * 42, -110, s * 46, -80, s * 48, -48], 62, dk);
+    ctx.fillStyle = '#1d1f28'; rrect(s * 48 - 32, -52, 64, 50, 14); ctx.fill(); oval(s * 60, -14, 42, 17, '#1d1f28');
+    ctx.fillStyle = fur; rrect(s * 48 - 38, -64, 76, 22, 11); ctx.fill();
+  }
+  ctx.translate(0, bob);
+  limb([-84, -286, -158, -250, -92, -196], 52, dk);   // a hand on his belly (drawn on top further down)
+  const g = ctx.createRadialGradient(-30, -260, 20, 0, -210, 150); g.addColorStop(0, '#f0414f'); g.addColorStop(0.6, red); g.addColorStop(1, dk);
+  ctx.fillStyle = g; ctx.beginPath(); ctx.ellipse(0, -208, 118, 122, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.save(); ctx.clip();
+  ctx.fillStyle = fur; ctx.fillRect(-14, -330, 28, 240); ctx.fillStyle = '#1d1f28'; ctx.fillRect(-130, -192, 260, 34); ctx.restore();
+  ctx.lineWidth = 7; ctx.strokeStyle = C.gold; rrect(-26, -198, 52, 46, 8); ctx.stroke();
+  ctx.fillStyle = fur; rrect(-98, -118, 196, 30, 15); ctx.fill();
+  limb([-128, -232, -118, -214, -84, -212], 46, red); ctx.lineWidth = 1;
+  oval(-74, -212, 15, 27, fur); oval(-50, -212, 25, 22, '#1f9d55');
+  limb([84, -290, 138, -300, 128 + wv * 0.4, -358], 50, red);   // the other one waves
+  ctx.save(); ctx.translate(128 + wv * 0.4, -372); ctx.rotate(wv * 0.02);
+  oval(0, -30, 25, 30, '#1f9d55'); oval(-22, -20, 10, 17, '#1f9d55', -0.7); oval(0, 0, 32, 15, fur); ctx.restore();
+  oval(0, -378, 62, 60, skin);
+  for (const s of [-1, 1]) { oval(s * 60, -374, 11, 14, skin); oval(s * 34, -362, 14, 10, 'rgba(236,92,92,0.55)'); }
+  ctx.fillStyle = fur; ctx.beginPath();   // the beard, in curls
+  ctx.moveTo(-64, -382); for (const [a, b, c, d] of [[-92, -346, -70, -326], [-78, -290, -44, -290], [-28, -262, 0, -266], [28, -262, 44, -290], [78, -290, 70, -326], [92, -346, 64, -382]]) ctx.quadraticCurveTo(a, b, c, d);
+  ctx.quadraticCurveTo(46, -344, 0, -350); ctx.quadraticCurveTo(-46, -344, -64, -382); ctx.fill();
+  ctx.strokeStyle = 'rgba(120,150,185,0.45)'; ctx.lineWidth = 3; for (const [a, b] of [[-38, -308], [0, -292], [38, -308]]) { ctx.beginPath(); ctx.arc(a, b, 13, 0.3, Math.PI - 0.3); ctx.stroke(); }
+  ctx.fillStyle = '#8e1a26'; ctx.beginPath(); ctx.moveTo(-26, -342); ctx.quadraticCurveTo(0, -334, 26, -342); ctx.quadraticCurveTo(18, -308, 0, -308); ctx.quadraticCurveTo(-18, -308, -26, -342); ctx.fill();   // ho ho ho
+  oval(0, -316, 12, 7, '#ef7583');
+  ctx.fillStyle = fur; for (const s of [-1, 1]) { ctx.beginPath(); ctx.moveTo(0, -356); ctx.quadraticCurveTo(s * 30, -368, s * 54, -346); ctx.quadraticCurveTo(s * 30, -328, 0, -344); ctx.fill(); }
+  oval(0, -362, 13, 11, '#ee8d78'); oval(-4, -366, 4, 3, 'rgba(255,255,255,0.7)');
+  ctx.strokeStyle = '#2a1a14'; ctx.lineWidth = 5; ctx.lineCap = 'round'; for (const s of [-1, 1]) { ctx.beginPath(); ctx.arc(s * 24, -380, 10, Math.PI * 1.1, Math.PI * 1.9); ctx.stroke(); }   // eyes smiling shut
+  ctx.strokeStyle = fur; ctx.lineWidth = 8; for (const s of [-1, 1]) { ctx.beginPath(); ctx.arc(s * 25, -388, 15, Math.PI * 1.2, Math.PI * 1.8); ctx.stroke(); } ctx.lineCap = 'butt';
+  drawSantaHat(0, -418, 1.8, -0.08);
+  ctx.restore();
+}
+function drawGrinchFull(x, y, k = 1) {
+  const f = '#79b83a', d = '#4f8424', l = '#a5d964', sh = Math.sin(time * 14) * 5;
+  const fist = (a, b) => { oval(a, b, 25, 23, f); ctx.strokeStyle = d; ctx.lineWidth = 3; for (const i of [-1, 0, 1]) { ctx.beginPath(); ctx.moveTo(a + i * 11, b - 15); ctx.lineTo(a + i * 10, b); ctx.stroke(); } };
+  const furry = (cx, cy, a, b, n, low) => { ctx.beginPath(); for (let i = 0; i <= n; i++) { const t = i / n * Math.PI * 2, q = (i % 2 ? 1 : 1.1) * (1 + low * Math.sin(t)); ctx.lineTo(cx + Math.cos(t) * a * q, cy + Math.sin(t) * b * (i % 2 ? 1 : 1.07)); } ctx.fill(); };
+  ctx.save(); ctx.translate(x, y); ctx.scale(k, k);
+  oval(0, 4, 140, 25, '#dfeefa');
+  for (const s of [-1, 1]) { limb([s * 30, -120, s * 44, -70, s * 36, -26], 34, d); oval(s * 56, -13, 46, 17, f); ctx.strokeStyle = d; ctx.lineWidth = 3; for (const i of [0, 1]) { ctx.beginPath(); ctx.moveTo(s * (76 + i * 13), -23 + i * 5); ctx.lineTo(s * (82 + i * 11), -10); ctx.stroke(); } }
+  limb([58, -258, 146, -226, 72, -168], 32, d); fist(76, -168);   // one fist on his hip
+  ctx.fillStyle = d; furry(0, -188, 78, 98, 44, 0.24);
+  ctx.fillStyle = f; furry(0, -188, 70, 90, 44, 0.24); oval(0, -164, 54, 62, l);
+  limb([-52, -262, -122, -256, -116, -330 + sh], 32, d); fist(-114, -350 + sh);   // and one he shakes
+  ctx.strokeStyle = '#ffd0d6'; ctx.lineWidth = 4; for (const q of [-0.7, 0, 0.7]) { ctx.beginPath(); ctx.moveTo(-114 + Math.sin(q) * 36, -352 - Math.cos(q) * 36); ctx.lineTo(-114 + Math.sin(q) * 50, -352 - Math.cos(q) * 50); ctx.stroke(); }
+  drawGrinch(0, -350, 1.42, true);
+  limb([-52, -274, 0, -246, 52, -274], 24, '#d3202f'); limb([28, -262, 40, -230, 34, -204], 22, '#b3121f');   // a red scarf
+  ctx.fillStyle = '#f7fbff'; ctx.fillRect(24, -204, 21, 8);
+  ctx.restore();
 }
 function drawCoalLump(x, y, k = 1) {
   ctx.save(); ctx.translate(x, y); ctx.scale(k, k);
@@ -3206,7 +3275,7 @@ function xmasLeft() {   // until midnight at the end of December 26, by the play
 function drawHello() {
   overlay();
   const inn = easeBack(time / 0.6), day = xmasDay() ? new Date().getDate() : 24, w = 1240, h = 800, x = -w / 2, y = -h / 2;
-  drawLitTree(180, 1000, 560); drawLitTree(1740, 1000, 560);
+  drawSantaFull(160, 1010, 1.01); drawGrinchFull(1752, 1010, 1.12);   // were two trees (user, 2026-12-24)
   ctx.save(); ctx.translate(CX, 560); ctx.scale(Math.max(0.01, inn), Math.max(0.01, inn));
   rrect(x, y, w, h, 34); const g = ctx.createLinearGradient(0, y, 0, y + h); g.addColorStop(0, '#8c1522'); g.addColorStop(0.55, '#4a0d1c'); g.addColorStop(1, '#0c3b2a'); ctx.fillStyle = g; ctx.fill();
   candyStroke(12, '#1f9d55', 26); snowCap(x + 36, y - 3, w - 72, 18); drawHolly(x + 44, y + 50, 1.7); drawHolly(x + w - 44, y + 50, 1.7, -1); drawBow(0, y + 4, 1.25);
