@@ -72,11 +72,9 @@ sealed class MainForm : Form
             }
         };
 
-        // PegDrop.exe --show-updates: show the GAME UPDATE box again on this start, as a returning player sees it
-        // (scores, gems and everything else stay as they are)
-        if (Environment.GetCommandLineArgs().Any(x => x.Equals("--show-updates", StringComparison.OrdinalIgnoreCase)))
-            await core.AddScriptToExecuteOnDocumentCreatedAsync(
-                "try { localStorage.removeItem('pegdrop.news'); localStorage.setItem('pegdrop.tutSeen', '1'); } catch (e) {}");
+        // PegDrop.exe --christmas: the Christmas look, sounds and cards on any day (they come on by themselves December 24 to 26)
+        if (Environment.GetCommandLineArgs().Any(x => x.Equals("--christmas", StringComparison.OrdinalIgnoreCase)))
+            await core.AddScriptToExecuteOnDocumentCreatedAsync("window.PEGDROP_XMAS = true;");
 
         core.Navigate("https://pegdrop.local/index.html");
         web.Focus();

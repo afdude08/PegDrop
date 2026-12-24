@@ -14,6 +14,13 @@ const LITE = matchMedia('(pointer: coarse)').matches;
 if (LITE) Object.defineProperty(mainCtx, 'shadowBlur', { get: () => 0, set: () => {} });
 const portrait = () => LITE && innerHeight > innerWidth;   // an upright phone: ask to turn it sideways
 
+// Christmas (user, 2026-12-23): from midnight on December 24 to the end of December 26, by the player's own clock, the
+// game gets a snowy board, Christmas sounds, three Christmas cards and a gift of 25 gems. Then it goes back by itself.
+// To see it on any other day: index.html?xmas, or PegDrop.exe --christmas
+const xmasDay = () => { const d = new Date(); return d.getMonth() === 11 && d.getDate() >= 24 && d.getDate() <= 26; };
+const XMAS_FORCED = !!window.PEGDROP_XMAS || new URLSearchParams(location.search).has('xmas');
+const XMAS = XMAS_FORCED || xmasDay();
+
 function resize() {
   dpr = window.devicePixelRatio || 1;
   if (LITE) dpr = Math.min(dpr, 2, Math.sqrt(W * H / (innerWidth * innerHeight)));
@@ -156,7 +163,7 @@ function makeStick(hole, kind) {
   hole.stick = s;
   return s;
 }
-const stickColor = k => k === 'clone' ? C.pink : k === 'bouncy' ? C.violet : C.teal;
+const stickColor = k => k === 'clone' ? C.pink : k === 'bouncy' ? C.violet : XMAS ? '#1fc45a' : C.teal;   // at Christmas: pink, purple and green candy canes (user, 2026-12-23)
 // Two walls may not meet at the same lower peg: that V would trap chips.
 function linkOk(h) {
   if (h.a.removed || h.b.removed) return false;
@@ -206,6 +213,31 @@ const UPGRADES = [
   { id: 'goldRush', r: 2, name: 'Gold Rush', desc: 'Place three gold pegs that stay for good. Each one doubles a chip.', place: 'peg', count: 3 },   // you pick the pegs (user, 2026-12-17; was 3 more random gold pegs every drop)
   { id: 'bigMult', r: 5, name: 'Mega Multiplier', desc: 'One gold peg hit now makes a chip x16 straight away.' },
 ];
+// Christmas cards (user, 2026-12-23): only in the draft while XMAS is on, and twice as likely as other cards of their
+// rarity, since they are only here for three days
+const XMAS_CARDS = [
+  { id: 'presentPeg', r: 2, w: 2, xmas: true, name: 'Present Peg', desc: 'The first chip to hit it each round unwraps cash, an extra chip, a clone or x2.', place: 'peg' },
+  { id: 'starPeg', r: 2, w: 2, xmas: true, name: 'Star Peg', desc: 'A chip that touches this tree pays double in the pocket it lands in.', place: 'peg' },
+  { id: 'santaSleigh', r: 3, w: 2, xmas: true, name: "Santa's Sleigh", desc: 'Once a round, Santa flies over and drops 3 free chips on your board.' },
+  // Replaces the three Pocket + cards at Christmas (user, 2026-12-23): 20% of upgradeBase() for the round, never less than $25,000
+  { id: 'pocketPresent', r: 2, xmas: true, name: 'Pocket Present', desc: 'A pocket pays more for good. The amount is sized to the round.', place: 'slot', bonus: 25000, share: 0.20 },
+];
+// A shorter card list at Christmas (user, 2026-12-23): cards that were the same idea in another size sit out of the draft.
+// They stay in UPGRADES because the wheels still use some of them (3 Clone Pegs).
+const RESTING = new Set(XMAS ? ['extraChips2', 'pocket3', 'pocket6', 'pocket10', 'slotBoost', 'goldPeg', 'removePegs', 'guideWall', 'clonePegs3'] : []);
+if (XMAS) {
+  UPGRADES.push(...XMAS_CARDS);
+  const card = id => UPGRADES.find(u => u.id === id);
+  // Bonanza and Mega Bonanza at Christmas (user, 2026-12-23): new names, and $25K to $125K a pocket (12/25)
+  Object.assign(card('bonanza'), { name: 'Stocking Stuffer', desc: 'Every pocket pays $25K to $125K more, and the amount grows every round.' });
+  card('wallPack').r = 1;       // takes over from Wall: a common card that can also take walls off
+  // Presents are picked blind, which cut the balance bot's runs by 40%, so what's inside is luckier: fewer common cards
+  RARITY[1].weight = 3; RARITY[3].weight = 3; RARITY[4].weight = 1.2;
+  card('warpPocket').w = 0.3;   // keeps winning a Warp about as rare as it was (user, 2026-12-17)
+}
+const wallsOff = id => id === 'guideWall' || (XMAS && id === 'wallPack');   // cards that can take a wall off the board
+// Wall Pack at Christmas: a green wall comes off, any other wall is swapped for a green one
+const takesOff = (id, h) => !!h.stick && (id === 'guideWall' || (wallsOff(id) && h.stick.kind === 'guide'));
 // Death Match wheel prizes: all legendary, only won on the wheel, never in the card draft
 const WHEEL = [
   { id: 'megaBonanza', r: 5, wheel: 'MEGA|BONANZA', name: 'Mega Bonanza', desc: 'A double Bonanza: every pocket pays twice what a Bonanza adds.' },
@@ -222,6 +254,8 @@ const WHEEL = [
   { id: 'chips5', r: 5, wheel: '+5|CHIPS', name: '+5 Chips', desc: 'Five more chips in your stack, every round.' },   // back on the Death Match wheel (user, 2026-12-17)
   { id: 'multSurge', r: 5, wheel: 'MULTIPLIER|SURGE', name: 'Multiplier Surge', desc: 'Once per run. Every round\'s starting multiplier is x5 for the rest of the game.' },
 ];
+if (XMAS) Object.assign(WHEEL.find(u => u.id === 'megaBonanza'), { wheel: "SANTA'S|SACK", name: "Santa's Sack", desc: 'A double Stocking Stuffer: every pocket pays twice what one adds.' });
+const BONANZA_WEDGE = XMAS ? 'STOCKING|STUFFER' : 'BONANZA|', MEGA_WEDGE = XMAS ? "SANTA'S|SACK" : 'MEGA|BONANZA';
 const upgradeById = Object.fromEntries(UPGRADES.concat(WHEEL).map(u => [u.id, u]));
 // The Death Match wheel: +5 Chips was swapped for a second Clone Storm (user, 2026-12-11); Gold Fever became Big Board,
 // Golden Stack became Second Life (renamed Second Chance, user 2026-12-12), and Gem Refill was added as a 9th wedge (user, 2026-12-12). Golden Stack stays on the Perk Wheel.
@@ -234,7 +268,7 @@ const DM_WHEEL = ['chips5', 'cloneStorm', 'jackpotPocket', 'gemRefill', 'secondL
 const STEALER = { id: 'stealer', r: 0, name: 'Point Stealer', desc: 'A pocket turns red for a round. Each chip there takes 20% to 60% of the goal.' };
 // The Point Stealer was taken off all three levels (user, 2026-12-12: "I can incorporate something later");
 // its code (slot.steal, stealAmt...) is left in, unused, for whatever comes next.
-const PERK_WHEEL = [['bonanza', 'BONANZA|'], ['doubleSlot', 'DOUBLE|POCKET'], ['extraChips3', '+3|CHIPS'],
+const PERK_WHEEL = [['bonanza', BONANZA_WEDGE], ['doubleSlot', 'DOUBLE|POCKET'], ['extraChips3', '+3|CHIPS'],
   ['goldenChip', 'GOLDEN|CHIP'], ['warpPocket', 'WARP|POCKET'], ['clonePegs3', '3 CLONE|PEGS'], ['multPocket', 'MULTIPLIER|POCKET']]
   .map(([id, w]) => ({ ...(id === 'stealer' ? STEALER : upgradeById[id]), wheel: w }));
 const PERK_COLORS = ['#0f8f86', '#3d4fd6', '#d9a400', '#7a2bd6', '#ff8a3d', '#2f9f4f', '#b0206a'];
@@ -244,9 +278,9 @@ const PERK_COLORS = ['#0f8f86', '#3d4fd6', '#d9a400', '#7a2bd6', '#ff8a3d', '#2f
 const JACKPOT_DROP = { id: 'jackpotDrop', r: 5, name: 'Jackpot Slots', desc: 'Once per run. Pull the slot machine for a head start on your next goal.' };
 const perkWedges = list => list.map(([id, w]) => ({ ...(id === 'stealer' ? STEALER : id === 'jackpotDrop' ? JACKPOT_DROP : upgradeById[id]), wheel: w }));
 const PERK_LEVELS = [PERK_WHEEL,
-  perkWedges([['bonanza', 'BONANZA|'], ['clonePegs3', '3 CLONE|PEGS'], ['cloneStorm', 'CLONE|STORM'], ['doubleSlot', 'DOUBLE|POCKET'],
+  perkWedges([['bonanza', BONANZA_WEDGE], ['clonePegs3', '3 CLONE|PEGS'], ['cloneStorm', 'CLONE|STORM'], ['doubleSlot', 'DOUBLE|POCKET'],
     ['goldenStack', 'GOLDEN|STACK'], ['warpPocket', 'WARP|POCKET'], ['multPocket', 'MULTIPLIER|POCKET']]),
-  perkWedges([['megaBonanza', 'MEGA|BONANZA'], ['clonePegs3', '3 CLONE|PEGS'], ['jackpotDrop', 'JACKPOT|SLOTS'], ['cloneStorm', 'CLONE|STORM'],
+  perkWedges([['megaBonanza', MEGA_WEDGE], ['clonePegs3', '3 CLONE|PEGS'], ['jackpotDrop', 'JACKPOT|SLOTS'], ['cloneStorm', 'CLONE|STORM'],
     ['warpPockets3', '3 WARP|POCKETS'], ['midasTrio', 'MIDAS|TRIO'], ['multSurge', 'MULTIPLIER|SURGE']])];
 const PERK_LEVEL_COLORS = [PERK_COLORS,
   ['#0f8f86', '#c2187a', '#d9a400', '#3d4fd6', '#7a2bd6', '#2f9f4f', '#b0206a'],
@@ -271,16 +305,29 @@ const stealAmt = s => Math.round(goal * STEAL_SHARE[Math.min(3, s.steal) - 1] * 
 // ---------- State ----------
 let state = 'title';   // title | upgrade | wheel | place | play | over | news
 
-// Game update box (user, 2026-12-12): shown once, the first time a returning player opens this version.
-// Brand-new players (no How to Play seen yet) skip it. For the next update: new NEWS_ID and new NEWS lines at the top,
+// What's New box: opened from the WHAT'S NEW button in Settings (user, 2026-12-23; from 2026-12-12 it popped up by itself
+// the first time a returning player opened a new version). For the next update: new NEWS_ID and new NEWS lines at the top,
 // each tagged with that NEWS_ID.
 // Only what's new to this player (user, 2026-12-15): the box shows just the lines from updates after the last one
 // they saw (pegdrop.news), never the whole history. No 'earlier updates' part. Ids compare as text, so keep the
-// 'YYYY-MM-DD' + letter form. If the player has no saved id (PegDrop.exe --show-updates), only the newest update shows.
+// 'YYYY-MM-DD' + letter form. With no saved id, or nothing newer than it, the newest update shows, so the box is never empty.
 // The box scrolls (user, 2026-12-12): mouse wheel, the scroll bar on the right (drag it or click the track), arrow keys.
 // What goes in it (user, 2026-12-12): new features and bug fixes only, never looks-only (cosmetic) changes.
-const NEWS_ID = '2026-12-17c';
+const NEWS_ID = XMAS ? '2026-12-24' : '2026-12-17c';   // the Christmas lines only show while Christmas is on
 const NEWS_ALL = [
+  ...(XMAS ? [
+    ['CHRISTMAS IS HERE', 'Four Christmas cards join the game until the end of December 26. They count on the leaderboard too.', '2026-12-24'],
+    ['THREE PRESENTS', 'After each round, open one of three presents to see your card, or spin the Perk Wheel instead.', '2026-12-24'],
+    ["STOCKING STUFFER AND SANTA'S SACK", 'These replace Bonanza and Mega Bonanza, and they pay more: a Stocking Stuffer starts at $25K to $125K a pocket.', '2026-12-24'],
+    ['THE GRINCH', 'Once a level he hides coal in a present. Open it and a coal peg turns chips black: their pocket is taken away.', '2026-12-24'],
+    ['PRESENT PEG', 'Place a present on any peg. The first chip to hit it each round unwraps cash, an extra chip, a clone or x2.', '2026-12-24'],
+    ['STAR PEG', 'Place a Christmas tree on any peg. A chip that touches it pays double in the pocket it lands in.', '2026-12-24'],
+    ["SANTA'S SLEIGH", 'Once a round, Santa flies over the board and drops 3 free chips.', '2026-12-24'],
+    ['POCKET PRESENT', 'One card in place of the three Pocket + cards. A pocket pays more for good, sized to the round.', '2026-12-24'],
+    ['WALL PACK', 'Now a common card. Add up to three walls, swap a wall or take one off, and press DONE to stop early.', '2026-12-24'],
+    ['A GIFT FOR YOU', 'Open your Christmas gift on the title screen for 25 free gems.', '2026-12-24'],
+    ['CAROL PEGS', 'Every bounce plays the next note of a Christmas carol.', '2026-12-24'],
+  ] : []),
   ['DOUBLE POCKET STACKS', 'Double Pocket works on any pocket again, even one you already doubled. Each one doubles it again.', '2026-12-17c'],
   ['SETTINGS', 'A new Settings screen lets you turn the sound volume up or down. Open it with the gear button or press O.', '2026-12-17b'],
   ['ALL CARDS ANY TIME', 'Press C at any point in a game to look through all the cards, then go right back to where you were.', '2026-12-17b'],
@@ -326,20 +373,20 @@ const NEWS_ALL = [
   ['NO MORE STUCK CHIPS', 'The side walls\' teeth are smaller, so chips no longer get stuck next to a wall on the edge.', '2026-12-12'],
 ];
 const newsSeen = localStorage.getItem('pegdrop.news') || '';
-const isNewToPlayer = id => newsSeen ? id > newsSeen : id === NEWS_ID;
+const isNewToPlayer = id => newsSeen && NEWS_ID > newsSeen ? id > newsSeen : id === NEWS_ID;
 const NEWS = NEWS_ALL.filter(n => isNewToPlayer(n[2]));
-if (newsSeen !== NEWS_ID) {
-  if (localStorage.getItem('pegdrop.tutSeen') && NEWS.length) state = 'news';
-  else localStorage.setItem('pegdrop.news', NEWS_ID);
-}
 // Page 2 of the box (user, 2026-12-12): the newest cards, as they look on the All Cards screen. NEXT on page 1
 // leads here, CLOSE here ends it. Each card is tagged with the update it came in; only the ones new to this
 // player show, each with a NEW badge. No new cards: no page 2, and page 1 has CLOSE.
-const NEWS_CARDS = [{ id: 'warpPockets3', upd: '2026-12-12c' }, { id: 'jackpotDrop', upd: '2026-12-12b' }, { id: 'bigBoard', upd: '2026-12-12' },
+const NEWS_CARDS = [...(XMAS ? XMAS_CARDS.map(u => u.id).concat('lumpCoal').map(id => ({ id, upd: '2026-12-24' })) : []), { id: 'warpPockets3', upd: '2026-12-12c' }, { id: 'jackpotDrop', upd: '2026-12-12b' }, { id: 'bigBoard', upd: '2026-12-12' },
   { id: 'secondLife', upd: '2026-12-12' }, { id: 'gemRefill', upd: '2026-12-12' }].filter(c => isNewToPlayer(c.upd)).map(c => ({ id: c.id, isNew: true }));
 let newsPage = 0;
 function newsAdvance() { if (newsPage === 0 && NEWS_CARDS.length) newsPage = 1; else closeNews(); }
-function closeNews() { localStorage.setItem('pegdrop.news', NEWS_ID); state = 'title'; newsPage = 0; }
+function openNews() { newsPage = 0; newsScroll = 0; state = 'news'; }   // from Settings, and back to Settings
+function closeNews() {
+  if (NEWS_ID > newsSeen) localStorage.setItem('pegdrop.news', NEWS_ID);   // never back to an older id (after Christmas)
+  state = 'settings'; newsPage = 0; newsDrag = null;
+}
 const NEWS_BOX = { bw: 1300, bh: 900, by: 80, top: 200, bottom: 790, row: 92 };   // top/bottom: the scrolling part, from the box's top
 let newsScroll = 0, newsDrag = null;
 const newsHeight = () => NEWS.length * NEWS_BOX.row + 10;
@@ -366,6 +413,17 @@ if (localStorage.getItem('pegdrop.gemReset') !== '2026-12-11') {
 }
 let multBonus = 1, wheel = null, secondLives = 0;   // Multiplier Surge (x5 each, user 2026-12-11; was +5); the Death Match wheel
 let gemFlash = 0;   // the gem counter at the top lights up when gems change
+// Santa's Sleigh: how many of the card you have, and this round's flight (it waits for your first chip)
+let sleighs = 0, sleigh = null;
+const SLEIGH_WAIT = 1, SLEIGH_SPEED = 430;
+// The Christmas gift: 25 gems, once a year for each player, from the title screen
+let giftOpened = false;
+const giftReady = () => XMAS && localStorage.getItem('pegdrop.xmasGift') !== String(new Date().getFullYear());
+function openGift() {
+  if (!giftReady()) return;
+  localStorage.setItem('pegdrop.xmasGift', String(new Date().getFullYear()));
+  giftOpened = true; addGems(25); sfx.present();
+}
 function addGems(n) { gems += n; localStorage.setItem('pegdrop.gems', String(gems)); gemFlash = 1; }
 const loadJSON = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) || d; } catch { return d; } };
 
@@ -374,7 +432,7 @@ const loadJSON = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ||
 // also count for that run if you continue (user, 2026-12-11: Extra Chip seemed to do nothing after a continue).
 const SHOP = [
   { id: 'chip', name: 'Extra Chip', desc: 'One more chip in your stack, every round.', costs: [30, 60, 120] },
-  { id: 'reroll', name: 'Extra Reroll', desc: 'One more free NEW CARDS on every upgrade pick.', costs: [20, 50] },
+  { id: 'reroll', name: 'Extra Reroll', desc: XMAS ? 'Open one more present on every upgrade pick.' : 'One more free NEW CARDS on every upgrade pick.', costs: [20, 50] },
   { id: 'golden', name: 'Golden Start', desc: 'A golden chip in your stack from round 1.', costs: [40] },
   { id: 'gold', name: 'Gold Start', desc: 'One more gold peg on the board on every drop.', costs: [25, 60] },
   { id: 'lucky', name: 'Lucky Cards', desc: 'Very rare and better cards turn up more often.', costs: [40, 100] },
@@ -446,7 +504,7 @@ function placeNameBox() {
   }
 }
 function drawNameScreen() {
-  ctx.fillStyle = 'rgba(3,10,18,0.9)'; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = 'rgba(3,10,18,0.9)'; ctx.fillRect(0, 0, W, H); if (XMAS) xmasBackdrop();
   text("WHO'S PLAYING?", CX, 300, 90, C.gold, 'center', '900', 30);
   text('Type your name. It goes on the leaderboard when the game ends.', CX, 400, 30, 'rgba(255,255,255,0.75)', 'center', '600');
   button('nameBack', 'BACK', CX - 320, 600, 300, 72, C.teal, true, 30);
@@ -525,7 +583,8 @@ function slotValue(s) {
 }
 
 function newRun() {
-  for (const p of pegs) { p.base = 'normal'; p.type = 'normal'; p.used = false; p.removed = false; }
+  for (const p of pegs) { p.base = 'normal'; p.type = 'normal'; p.used = false; p.removed = false; p.opened = false; }
+  sleighs = 0; sleigh = null; coalNext = coalOn = false; coalAt = {}; grin = null;
   for (const h of holes) h.stick = null;
   sticks = [];
   slots = makeSlots();
@@ -562,7 +621,7 @@ function nextKit() {
 // doesn't pick one by accident (user asked 2026-12-08). Keys 1-3 work straight away.
 const CARD_LOCK = 0.9;
 let upgradeAt = -9, lastPick = null;
-function openUpgrades() { rearm(); state = 'upgrade'; offers = pickOffers(); rerolls = 1 + perk('reroll'); upgradeAt = time; }
+function openUpgrades() { rearm(); state = 'upgrade'; offers = pickOffers(); rerolls = 1 + perk('reroll'); upgradeAt = time; if (XMAS) { hideCoal(); newPresents(); } }
 function openPerkWheel() {
   state = 'wheel'; sfx.card();
   wheel = { rot: Math.random() * Math.PI * 2, spinning: false, result: -1, lastSeg: 0, perk: true, lvl: 0, list: PERK_LEVELS[0], dm: inDeathMatch(level) };
@@ -585,11 +644,12 @@ function openScreen(s) { screenFrom = state; state = s; }
 let cardsFrom = 'title', settingsFrom = 'title', volDrag = false;
 function openCards() {
   if (state === 'cards') { closeScreen(); return; }
-  if (state === 'name' || state === 'settings') return;
+  if (state === 'name' || state === 'settings' || state === 'news') return;
   cardsFrom = state; catPage = 0; state = 'cards';
 }
 function openSettings() {
   if (state === 'settings') { closeSettings(); return; }
+  if (state === 'news') { closeNews(); return; }
   if (state === 'name') return;
   settingsFrom = state; state = 'settings';
 }
@@ -598,7 +658,7 @@ const SET_TX = CX - 330, SET_TW = 660, SET_TY = 460;   // the volume slider's tr
 // The leaderboard opens from anywhere with L or its button (user, 2026-12-12) and goes back to exactly where you
 // were; the game waits underneath (chips, wheels and the jackpot board only move in their own state).
 let boardFrom = 'title';
-function openBoard() { if (state === 'board' || state === 'name') return; boardFrom = state; state = 'board'; }
+function openBoard() { if (state === 'board' || state === 'name' || state === 'news') return; boardFrom = state; state = 'board'; }
 function closeBoard() { state = boardFrom; }
 function closeScreen() { state = state === 'shop' ? shopFrom : state === 'cards' ? cardsFrom : screenFrom === 'over' ? 'over' : 'title'; }
 // The Gem Shop opens from the gem counter at the top right too (user, 2026-12-12), mid-game included: it keeps
@@ -606,7 +666,7 @@ function closeScreen() { state = state === 'shop' ? shopFrom : state === 'cards'
 const RUN_STATES = ['play', 'place', 'upgrade', 'wheel', 'over'];
 let shopFrom = 'title';
 function canOpenShop() {
-  if (['shop', 'name', 'tut', 'news', 'jackpot', 'cards'].includes(state)) return false;
+  if (['shop', 'name', 'tut', 'news', 'jackpot', 'cards', 'hello'].includes(state)) return false;
   if (state === 'wheel' && wheel && (wheel.spinning || wheel.result >= 0)) return false;   // not while a wheel turns or shows its prize
   return true;
 }
@@ -625,6 +685,9 @@ function startLevel() {
   litMult = 1; resetTeeth();
   chips = []; popups = [];
   for (const p of pegs) if (p.base === 'normal') p.type = 'normal';
+  for (const p of pegs) p.opened = false;   // new presents every round
+  if (XMAS) layCoal();
+  sleigh = sleighs ? { t: 0, sung: false, drops: Array.from({ length: 3 * sleighs }, () => L + BR + Math.random() * (R - L - 2 * BR)).sort((a, b) => a - b) } : null;
   rearm();
   state = 'play';
   banner = { text: lvlName(level), sub: `Goal: ${money(goal)}  ·  points ${times(roundMult)}`, t: 0, color: inDeathMatch(level) ? C.pink : C.teal };
@@ -647,7 +710,7 @@ function rearm() {
 }
 function topUp(type, want) {
   let have = playPegs.filter(p => p.type === type).length;
-  const pool = playPegs.filter(p => p.type === 'normal' && p.row >= 1);
+  const pool = playPegs.filter(p => p.type === 'normal' && p.row >= 1 && !p.coal);
   shuffle(pool);
   for (const p of pool) { if (have >= want) break; p.type = type; p.flash = 1; have++; }
 }
@@ -726,9 +789,10 @@ function bouncyPay(b, x, y) {
 function onPegHit(p, b, vn) {
   p.flash = 1;
   bounced(b, vn);
+  if (p.coal) hitCoal(p, b);
   const rm = rowMult[p.row] || 1;
   if (p.type !== 'bouncy' && vn > 60) bouncePay(b, p.x, p.y, rm * (p.type === 'midas' ? MIDAS_PTS / BOUNCE_PTS : 1), rm > 1 ? C.gold : undefined);
-  if (vn > 90) ripples.push({ x: p.x, y: p.y, t: 0, color: p.type === 'pink' ? C.pink : p.type === 'gold' ? C.gold : p.type === 'bouncy' ? C.violet : '#bff6ff' });
+  if (vn > 90) ripples.push({ x: p.x, y: p.y, t: 0, color: p.type === 'star' ? '#fff3a8' : p.type === 'pink' ? C.pink : p.type === 'gold' ? C.gold : p.type === 'bouncy' ? C.violet : '#bff6ff' });
   switch (p.type) {
     case 'gold':
       p.type = 'normal';
@@ -748,6 +812,17 @@ function onPegHit(p, b, vn) {
     case 'pink':
       if (!cloneFrom(b, p) && vn > 70) tick(p.row, vn);
       break;
+    case 'present':
+      if (!p.opened) openPresent(b, p); else if (vn > 70) tick(p.row, vn);
+      break;
+    case 'star':
+      if (!b.star) {
+        b.star = true;
+        burst(p.x, p.y - 12, '#fff3a8', 22, 340);
+        popups.push({ x: p.x, y: p.y - 34, text: 'POCKET x2', color: '#fff3a8', size: 32, t: 0 });
+        sfx.star();
+      } else if (vn > 70) tick(p.row, vn);
+      break;
     case 'bouncy':
       bouncyPay(b, p.x, p.y); sfx.boing();
       break;
@@ -761,6 +836,33 @@ function onPegHit(p, b, vn) {
       break;
     default:
       if (vn > 70) tick(p.row, vn);
+  }
+}
+// What's in a present: cash (a fifth of the goal table, like a Pocket + card, not multiplied), an extra chip, a clone,
+// or x2 on the chip. One that would do nothing right now (a full board, a chip already at the top multiplier) becomes cash.
+function openPresent(b, p) {
+  p.opened = true;
+  let what = ['cash', 'chip', 'clone', 'x2'][(Math.random() * 4) | 0], msg;
+  if (what === 'x2' && b.mult >= maxMult || what === 'chip' && freePlay) what = 'cash';
+  if (what === 'clone' && !cloneFrom(b, p)) what = 'cash';
+  if (what === 'chip') { stack.unshift('normal'); chipsLeft = stack.length; msg = '+1 CHIP'; }
+  else if (what === 'clone') msg = 'CLONE!';
+  else if (what === 'x2') { b.mult = Math.min(b.mult * 2, maxMult); msg = 'CHIP x' + b.mult; }
+  else { const amt = tidy3(upgradeBase(level) * 0.2); addScore(amt); msg = '+' + money(amt); }
+  burst(p.x, p.y, XC.red, 18, 400); burst(p.x, p.y, '#ffffff', 18, 400);
+  popups.push({ x: Math.max(L + 150, Math.min(R - 150, p.x)), y: p.y - 34, text: msg, color: '#ffffff', size: 36, t: 0 });
+  sfx.present();
+}
+// Santa's Sleigh flies left to right and lets a free chip go over each of its spots. If the board is full (MAX_LIVE),
+// the chips wait for room, and the round waits for them.
+function stepSleigh(dt) {
+  if (!sleigh || state !== 'play' || !chipsDropped) return;
+  sleigh.t += dt;
+  if (sleigh.t < SLEIGH_WAIT) return;
+  if (!sleigh.sung) { sleigh.sung = true; sfx.sleigh(); }
+  while (sleigh.drops.length && sleighX() >= sleigh.drops[0] && liveChips().length < MAX_LIVE) {
+    const c = makeChip(sleigh.drops.shift(), DROP_Y + 20, 'normal');
+    chips.push(c); burst(c.x, c.y, '#ffffff', 14, 240);
   }
 }
 function tick(row, vn) { if (time - lastTick > 0.03) { lastTick = time; sfx.peg(row, vn); } }
@@ -780,7 +882,7 @@ function cloneFrom(b, src) {
   if (!wall) b.clonedBy.add(src);
   src.flash = 1;
   const c = makeChip(b.x, b.y, b.kind);
-  Object.assign(c, { color: b.color, golden: b.golden, midas: b.midas, charging: b.charging, charge: b.charge, mult: b.mult, age: b.age, clonedBy: new Set(b.clonedBy), wallSeen: new Map(b.wallSeen) });
+  Object.assign(c, { color: b.color, golden: b.golden, midas: b.midas, star: b.star, charging: b.charging, charge: b.charge, mult: b.mult, age: b.age, clonedBy: new Set(b.clonedBy), wallSeen: new Map(b.wallSeen) });
   if (wall) c.wallSeen.set(src, time);   // the clone starts off the wall, so it isn't cloned again straight away
   if (src.x1 !== undefined) {
     // A pink wall: the clone appears on the far side of the wall, moving away from it
@@ -942,7 +1044,8 @@ function land(b) {
     sfx.bust(); lightPocket(s);
     return;
   }
-  const pts = Math.round(pays(s) * factor * roundMult);
+  const pts = Math.round(pays(s) * factor * roundMult * (b.star ? 2 : 1));   // Star Peg (Christmas): the pocket pays double
+  if (b.coal) { landCoal(b, s, cx, pts); return; }   // the Grinch takes it instead
   if (pts === 0) {
     sfx.bust();
   } else {
@@ -952,6 +1055,7 @@ function land(b) {
     // (no +$ / STOLEN / BUST / CLONE pop-ups, 2026-12-13: unreadable with many chips falling, user had them removed)
     burst(cx, FLOOR - 40, col, pts >= 100000 ? 70 : 24, pts >= 100000 ? 700 : 380);
     if (s.base >= 100000 || pts >= 200000) {
+      xmasGlow = 1;
       sfx.big();   // (no screen shake, 2026-12-10; no MEGA WIN / JACKPOT banner, 2026-12-12: user had them removed)
     } else sfx.land(s.base);
   }
@@ -1065,8 +1169,62 @@ const sfx = {
   slotMiss() { tone(nf(-2), 0.3, 'triangle', 0.12, 0, 0.94); tone(nf(-7), 0.5, 'triangle', 0.12, 0.28, 0.9); },
 };
 
+// ---------- Christmas sounds (user, 2026-12-23) ----------
+// Sleigh bells and a music box, made by the game like every other sound. The pegs play old carols (all public domain):
+// every bounce is the next note, so the chips play Jingle Bells, Deck the Halls and We Wish You a Merry Christmas.
+const jingle = (n = 3, vol = 0.07, when = 0, gap = 0.09) => { vol *= 2.6; for (let i = 0; i < n; i++) { noise(0.07, vol, when + i * gap, 8200, 5); noise(0.05, vol * 0.6, when + i * gap + 0.012, 11000, 7); tone(5200 + (i % 2) * 500, 0.06, 'sine', vol * 0.14, when + i * gap); } };
+const cn = n => nf(n + 3);   // notes counted from C
+const musicBox = (n, vol = 0.12, when = 0, dur = 0.6) => bell(cn(n), vol, when, dur);
+const CAROLS = [
+  [4, 4, 4, 4, 4, 4, 4, 7, 0, 2, 4, 5, 5, 5, 5, 5, 4, 4, 4, 4, 2, 2, 4, 2, 7, 4, 4, 4, 4, 4, 4, 4, 7, 0, 2, 4, 5, 5, 5, 5, 5, 4, 4, 4, 7, 7, 5, 2, 0],
+  [7, 5, 4, 2, 0, 2, 4, 0, 2, 4, 5, 2, 4, 2, 0, -1, 0, 7, 5, 4, 2, 0, 2, 4, 0, 2, 4, 5, 2, 4, 2, 0, -1, 0],
+  [-5, 0, 0, 2, 0, -1, -3, -3, -3, 2, 2, 4, 2, 0, -1, -5, -5, 4, 4, 5, 4, 2, 0, -3, -5, -5, -3, 2, -1, 0],
+];
+let carol = 0, carolNote = 0, lastCarol = -9;
+const XMAS_SFX = {
+  peg(row, vn) {
+    if (time - lastCarol < 0.11) return;   // many chips at once: keep it a tune, not a rattle
+    lastCarol = time;
+    musicBox(CAROLS[carol][carolNote] + 12, Math.min(0.13, 0.05 + vn / 5000), 0, 0.5);
+    if (++carolNote >= CAROLS[carol].length) { carolNote = 0; carol = (carol + 1) % CAROLS.length; }
+  },
+  drop() { noise(0.16, 0.12, 0, 1400, 0.8); jingle(2, 0.05, 0, 0.07); },
+  gold(m) { const b = Math.log2(m) * 2; [0, 4, 7, 12].forEach((s, i) => musicBox(s + b + 12, 0.09, i * 0.06, 0.5)); },
+  ring() { musicBox(19, 0.1, 0, 0.5); musicBox(24, 0.08, 0.06, 0.6); },
+  boing() { if (time - lastBoing < 0.05) return; lastBoing = time; tone(cn(-8), 0.2, 'sine', 0.13, 0, 2.2); jingle(1, 0.05, 0.05); },
+  clone() { musicBox(12, 0.09, 0, 0.4); musicBox(16, 0.09, 0.07, 0.4); jingle(1, 0.04, 0.07); },
+  warp() { [0, 2, 4, 7, 9, 12, 14, 16, 19].forEach((s, i) => musicBox(s + 12, 0.05, i * 0.035, 0.5)); },
+  land(v) { const n = v >= 10000 ? 7 : v >= 5000 ? 4 : 0; musicBox(n, 0.15, 0, 0.8); musicBox(n + 12, 0.06, 0.05, 0.6); },
+  bust() { noise(0.2, 0.22, 0, 260, 0.7, 'lowpass'); tone(cn(-15), 0.35, 'sine', 0.12, 0, 0.7); },   // a snowball landing
+  big() { [4, 4, 4].forEach((s, i) => musicBox(s + 12, 0.1, i * 0.13, 0.5)); [4, 7, 12].forEach(s => musicBox(s + 12, 0.07, 0.42, 1.2)); jingle(6, 0.07, 0, 0.09); },
+  goal() { [7, 5, 4, 2, 0].forEach((s, i) => musicBox(s + 12, 0.1, i * 0.1 + (i ? 0.05 : 0), 0.6)); jingle(5, 0.06, 0, 0.11); },
+  level() { jingle(8, 0.07, 0, 0.1); musicBox(7, 0.1, 0.1); musicBox(12, 0.1, 0.3); },
+  card() { musicBox(19, 0.05, 0, 0.2); },
+  place() { noise(0.09, 0.2, 0, 380, 0.8, 'lowpass'); musicBox(12, 0.1, 0.05, 0.5); jingle(1, 0.05, 0.05); },
+  over() { [[7, 0], [9, 0.36], [7, 0.48], [4, 0.72]].forEach(([s, t]) => { musicBox(s, 0.13, t, 1.2); musicBox(s - 12, 0.05, t, 1.2); }); },   // the start of Silent Night
+  present() { for (let i = 0; i < 4; i++) noise(0.05, 0.13, i * 0.045, 3000 + i * 700, 1.5); [0, 4, 7, 12, 16].forEach((s, i) => musicBox(s + 12, 0.09, 0.2 + i * 0.06, 0.6)); },
+  star() { [12, 19, 24].forEach((s, i) => musicBox(s, 0.08, i * 0.05, 0.7)); },
+  sleigh() { jingle(22, 0.075, 0, 0.14); [4, 4, 4, 4, 4, 4, 4, 7, 0, 2, 4].forEach((s, i) => musicBox(s + 12, 0.06, [0, .22, .44, .88, 1.1, 1.32, 1.76, 1.98, 2.2, 2.53, 2.64][i], 0.6)); },
+};
+// The prize wheels tick with sleigh bells; the slot machine keeps its casino sounds with bells and Jingle Bells mixed in
+if (XMAS) {
+  const { lever, reelStop, slotWin, slotJackpot } = sfx;
+  Object.assign(sfx, XMAS_SFX, {
+    giftShake() { for (let i = 0; i < 7; i++) noise(0.05, 0.05 + i * 0.012, i * 0.1, 900 + i * 120, 1.2); jingle(6, 0.06, 0.05, 0.1); },
+    grinch(n) { for (let i = 0; i < n; i++) { tone(cn(-17 - i * 0.7), 0.11, 'sawtooth', 0.075, i * 0.14, 0.72); noise(0.07, 0.05, i * 0.14, 700, 1.4); } },   // ha ha ha
+    coal() { noise(0.12, 0.16, 0, 420, 0.8, 'lowpass'); tone(cn(-22), 0.2, 'sine', 0.14, 0, 0.6); },
+    wheelTick() { jingle(1, 0.06); musicBox(24, 0.035, 0, 0.15); },
+    lever() { lever(); jingle(4, 0.06, 0.05); },
+    reelNote(i, hot) { musicBox(CAROLS[0][i % CAROLS[0].length] + (hot ? 19 : 12), 0.05, 0, 0.3); },
+    reelStop() { reelStop(); jingle(2, 0.07); },
+    slotWin() { slotWin(); jingle(10, 0.06, 0, 0.1); },
+    slotJackpot() { slotJackpot(); jingle(26, 0.06, 0, 0.11); },
+  });
+}
+
 // ---------- Upgrade flow ----------
 function offerable(u) {
+  if (RESTING.has(u.id)) return false;
   if (u.id === 'slotBoost') return slots.some(s => !s.boost);   // once per pocket (user, 2026-12-14)
   return !(u.id === 'bigMult' && maxMult >= 16);
 }
@@ -1083,13 +1241,14 @@ function weightedPick(pool, n) {
 }
 function pickOffers() { return weightedPick(UPGRADES.filter(offerable), 3); }
 function reroll() {
+  if (XMAS) { openAnother(); return; }
   if (rerolls <= 0) return;
   rerolls--;
   const old = offers.map(u => u.id);
   offers = weightedPick(UPGRADES.filter(u => offerable(u) && !old.includes(u.id)), 3);
   sfx.card();
 }
-function chooseOffer(i) { takeUpgrade(offers[i]); }
+function chooseOffer(i) { if (XMAS) pickPresent(i); else takeUpgrade(offers[i]); }
 function takeUpgrade(u) {
   if (!u) return;
   sfx.card();
@@ -1121,9 +1280,9 @@ let bonanzaWon = 0, bonanzaName = '';
 // of upgradeBase() for the round you're about to play (the goal up to level 4, slower than the goal after that), never
 // less than $25,000 to $100,000, drawn in 9 even steps. Mega Bonanza pays double. The Death Match uses the same
 // table, not your last score, so a big round no longer makes the next Bonanza bigger.
-const BONANZA_SHARE = [0.02, 0.08];
+const BONANZA_SHARE = XMAS ? [0.025, 0.125] : [0.02, 0.08];
 // Never less than $25,000 to $100,000 (user, 2026-12-14: 2% to 8% of a $25,000 goal was next to nothing)
-const BONANZA_MIN = [25000, 100000];
+const BONANZA_MIN = XMAS ? [25000, 125000] : [25000, 100000];
 function bonanzaRange(r) {
   const g = upgradeBase(r);
   return [Math.max(g * BONANZA_SHARE[0], BONANZA_MIN[0]), Math.max(g * BONANZA_SHARE[1], BONANZA_MIN[1])];
@@ -1131,7 +1290,7 @@ function bonanzaRange(r) {
 // Pocket + cards (user, 2026-12-14; they doubled every round): the printed amount, or their share of the goal table
 // for the round you're about to play once that's bigger. All Cards shows the printed amount.
 const pocketAmt = u => state === 'cards' ? u.bonus : Math.max(u.bonus, tidy3(upgradeBase(level) * u.share));
-const cardName = u => u.bonus ? `Pocket +${money(pocketAmt(u))}` : u.name;
+const cardName = u => u.bonus && u.id !== 'pocketPresent' ? `Pocket +${money(pocketAmt(u))}` : u.name;
 // a short amount for small labels: $3K, $1.5M, $2.6B, $1.6T...
 function shortMoney(n) {
   const units = ['', 'K', 'M', 'B', 'T', 'Qa', 'Qi', 'Sx', 'Sp', 'Oc', 'No', 'Dc', 'Ud', 'Dd', 'Td', 'Qad', 'Qid', 'Sxd', 'Spd', 'Ocd', 'Nod', 'Vg'];
@@ -1140,24 +1299,35 @@ function shortMoney(n) {
 }
 // The card text: during a game it names this round's amounts; on the All Cards screen it explains the climb
 function cardDesc(u) {
-  if (u.bonus && state !== 'cards') return `Pick any pocket, even a $0 one. It pays ${money(pocketAmt(u))} more.`;
+  if (u.bonus && state !== 'cards' && state !== 'news') return `Pick any pocket, even a $0 one. It pays ${money(pocketAmt(u))} more.`;
   if (u.id === 'bonanza' && !u.amt && state !== 'cards') {
     const [lo, hi] = bonanzaRange(level);
     return `Every pocket pays ${money(lo)} to ${money(hi)} more.`;
   }
-  return u.desc;
+  return XMAS && XMAS_WALL_DESC[u.id] || u.desc;
 }
+// At Christmas the walls are candy canes, so their cards say so
+const XMAS_WALL_DESC = {
+  guideWall: 'Add a green candy cane between two pegs, or take any wall off the board.',
+  wallPack: 'Up to three green candy canes. Add them, swap a wall, or take one off.',
+  bouncyWalls: 'Place or swap three purple candy canes: ricochet traps that pay 5x bounce points.',
+  cloneWall: 'A pink candy cane that clones each chip that hits it.',
+  cloneStorm: 'Place or swap three pink candy cane clone walls.',
+};
 function bonanzaAmt(r) {   // rounded to a tidy figure: the nearest 1% of the top of the range
   const [lo, hi] = bonanzaRange(r), step = hi / 100;
   return Math.round((lo + (hi - lo) * ((Math.random() * 9) | 0) / 8) / step) * step;
 }
+// Wall Pack can stop after one or two walls (user, 2026-12-23: players don't always want all three)
+const canStop = () => state === 'place' && !!placing && !placing.start && XMAS && placing.id === 'wallPack' && placing.left < placing.count;
+function stopPlacing() { if (canStop()) { placing.left = 1; applyUpgrade(placing, null); } }
 function applyUpgrade(u, target) {
   if (!u.start) lastPick = cardName(u);
   if (u.id !== 'stealer' && !u.start && (!placing || placing.left === (placing.count || 1))) taken[u.id] = (taken[u.id] || 0) + 1;
   let stolen = null;
   if (target) switch (u.place) {
     case 'hole':
-      if (u.id === 'guideWall' && target.stick) { sticks = sticks.filter(s => s !== target.stick); target.stick = null; }   // Wall on a wall: remove it
+      if (takesOff(u.id, target)) { sticks = sticks.filter(s => s !== target.stick); target.stick = null; }   // Wall on a wall: remove it
       else putWall(target, wallKind(u.id));
       break;
     case 'peg': {
@@ -1174,6 +1344,7 @@ function applyUpgrade(u, target) {
     case 'extraChips3': chipsPerLevel += 3; break;
     case 'goldenChip': specials.push('golden'); break;
     case 'chargingChip': specials.push('charging'); break;
+    case 'santaSleigh': sleighs++; break;
     case 'bigMult': maxMult = 16; break;
     case 'chips5': chipsPerLevel += 5; break;
     case 'goldenStack': specials.push('golden', 'golden'); break;
@@ -1189,13 +1360,13 @@ function applyUpgrade(u, target) {
     }
     case 'megaBonanza': {   // drawn when the wheel stops: see spinResult()
       for (const sl of slots) { sl.bonus += u.amt; sl.v = slotValue(sl); sl.flash = 1; }
-      bonanzaWon = u.amt; bonanzaName = 'MEGA BONANZA!';
+      bonanzaWon = u.amt; bonanzaName = XMAS ? "SANTA'S SACK!" : 'MEGA BONANZA!';
       break;
     }
     case 'bonanza': {   // on every pocket, sized to the round (see bonanzaRange); a wheel Bonanza was already drawn
       const amt = u.amt || bonanzaAmt(level);
       for (const sl of slots) { sl.bonus += amt; sl.v = slotValue(sl); sl.flash = 1; }
-      bonanzaWon = amt; bonanzaName = 'BONANZA!';
+      bonanzaWon = amt; bonanzaName = XMAS ? 'STOCKING STUFFER!' : 'BONANZA!';
       break;
     }
   }
@@ -1217,7 +1388,7 @@ function applyUpgrade(u, target) {
 function removable(p) { return p.base === 'normal' && !p.removed && !sticks.some(s => s.hole.a === p || s.hole.b === p); }
 function placeTargets() {
   if (!placing) return [];
-  if (placing.id === 'guideWall') return holes.filter(h => h.stick || linkOk(h));   // a gap to fill or a wall to remove
+  if (wallsOff(placing.id)) return holes.filter(h => h.stick || linkOk(h));   // a gap to fill or a wall to remove
   if (placing.place === 'hole') return holes.filter(linkOk);
   if (placing.place === 'peg') {
     if (placing.id === 'removePeg' || placing.id === 'removePegs') return playPegs.filter(removable);
@@ -1293,7 +1464,7 @@ cv.addEventListener('pointerdown', e => {
   refreshHover();   // a tap has no hover before it: work out what is under the finger now
   const bt = btnAt(p.x, p.y);
   if (bt) { pressBtn(bt); return; }
-  if (state === 'title' || state === 'shop' || state === 'cards' || state === 'settings' || state === 'name' || state === 'news') return;   // only the buttons do something there
+  if (state === 'title' || state === 'hello' || state === 'shop' || state === 'cards' || state === 'settings' || state === 'name' || state === 'news') return;   // only the buttons do something there
   if (state === 'board') { closeBoard(); return; }
   if (state === 'tut') { tutNext(); return; }
   // with a continue on offer, a stray click doesn't throw the run away: Space starts a new one
@@ -1314,9 +1485,12 @@ function pressBtn(id) {
   else if (id === 'back') closeScreen();
   else if (id === 'boardClose') closeBoard();
   else if (id === 'newsClose') closeNews();
+  else if (id === 'news') openNews();
   else if (id === 'newsNext') newsPage = 1;
   else if (id === 'newsBack') newsPage = 0;   // the leaderboard's X and CLOSE go back to where you were, mid-game included
-  else if (id === 'spin') { if (time - upgradeAt >= CARD_LOCK && gems >= PERK_COST[0]) openPerkWheel(); }
+  else if (id === 'giftTake') takePresent();
+  else if (id === 'giftSwap') openAnother();
+  else if (id === 'spin') { if (XMAS && !giftSpin()) return; if (time - upgradeAt >= CARD_LOCK && gems >= PERK_COST[0]) openPerkWheel(); }
   else if (id.startsWith('plvl')) { if (wheel && wheel.perk && !wheel.spinning && wheel.result < 0) { const i = +id.slice(4); if (gems >= PERK_COST[i] && perkOpen(i)) { wheel.lvl = i; wheel.list = perkList(i); } } }
   else if (id === 'wheelBack') { if (wheel && wheel.dm) { dmWheelNext = false; openWheel(); } else { state = 'upgrade'; wheel = null; } }
   else if (id === 'dmPerk') { if (wheel && !wheel.perk && !wheel.spinning && wheel.result < 0 && gems >= PERK_COST[0]) openPerkWheel(); }
@@ -1327,6 +1501,9 @@ function pressBtn(id) {
   else if (id === 'nameBack') state = 'title';
   else if (id === 'cards') openCards();
   else if (id === 'settings') openSettings();
+  else if (id === 'gift') openGift();
+  else if (id === 'helloGo') closeHello();
+  else if (id === 'placeDone') stopPlacing();
   else if (id === 'setClose') closeSettings();
   else if (id === 'volDown') setVolume(volume - 10);
   else if (id === 'volUp') setVolume(volume + 10);
@@ -1338,6 +1515,7 @@ function pressBtn(id) {
 }
 function primaryAction() {
   if (state === 'news') newsAdvance();
+  else if (state === 'hello') { if (time > 0.5) closeHello(); }
   else if (state === 'title') startGame();
   else if (state === 'tut') tutNext();
   else if (state === 'name') confirmName();
@@ -1347,7 +1525,7 @@ function primaryAction() {
   else if (state === 'wheel') wheelAction();
   else if (state === 'jackpot') jackpotAction();
   else if (state === 'over') { if (overContinueHover()) continueRun(); else if (time - overAt > 1.0) newRun(); }
-  else if (state === 'upgrade') { if (time - upgradeAt < CARD_LOCK) return; if (hoverCard >= 0) chooseOffer(hoverCard); else if (hoverReroll) reroll(); }
+  else if (state === 'upgrade') { if (time - upgradeAt < CARD_LOCK) return; if (XMAS) { if (pres.open >= 0) { if (hoverCard === 1) takePresent(); } else if (hoverCard >= 0) pickPresent(hoverCard); return; } if (hoverCard >= 0) chooseOffer(hoverCard); else if (hoverReroll) reroll(); }
   else if (state === 'place') { const t = findTarget(); if (t) applyUpgrade(placing, t); }
   else drop();
 }
@@ -1357,6 +1535,7 @@ function host(msg) {
 }
 let spaceInPlay = false;
 addEventListener('keydown', e => {
+  if (state === 'hello' && !['Space', 'Enter', 'F11'].includes(e.code)) { if (e.code === 'Escape') closeHello(); return; }
   keys[e.code] = true;
   if (e.code === 'Space' || e.code === 'Enter') {
     e.preventDefault();
@@ -1364,11 +1543,14 @@ addEventListener('keydown', e => {
     // starts a new run or round must not go on to drop a chip once the key repeats
     if (!e.repeat) spaceInPlay = state === 'play';
     if ((!e.repeat || (spaceInPlay && state === 'play')) && state !== 'upgrade' && state !== 'place') { audioOn(); primaryAction(); }
+    else if (!e.repeat && giftShown()) { audioOn(); takePresent(); }
   } else if (state === 'upgrade' && /^Digit[123]$/.test(e.code)) { audioOn(); chooseOffer(+e.code.slice(5) - 1); }
+  else if (state === 'place' && e.code === 'KeyD') { if (canStop()) { audioOn(); pressBtn('placeDone'); } }
   else if (state === 'upgrade' && e.code === 'KeyR') { audioOn(); reroll(); }
   else if (state === 'over' && e.code === 'KeyC') { audioOn(); continueRun(); }
   else if ((state === 'title' || state === 'over') && e.code === 'KeyG') { audioOn(); openShop(); }
   else if (state === 'settings' && (e.code === 'KeyB' || e.code === 'Escape' || e.code === 'Backspace')) closeSettings();
+  else if (state === 'settings' && e.code === 'KeyN') { audioOn(); pressBtn('news'); }
   else if (state === 'settings' && (e.code === 'ArrowLeft' || e.code === 'ArrowRight')) { audioOn(); setVolume(volume + (e.code === 'ArrowRight' ? 10 : -10)); }
   else if (e.code === 'KeyO' && state !== 'name') { audioOn(); openSettings(); }
   else if (e.code === 'KeyC' && state !== 'name') { audioOn(); openCards(); }   // any time (user, 2026-12-17); on game over C is Continue (above)
@@ -1404,11 +1586,14 @@ addEventListener('contextmenu', e => e.preventDefault());
 let acc = 0, prev = performance.now();
 const STEP = 1 / 240;
 function update(dt) {
-  if (state === 'board' || state === 'settings' || state === 'cards') return;   // the leaderboard, Settings and All Cards pause everything, the game clock included, so nothing moves on underneath
+  // left open past midnight: the title screen starts or ends Christmas by itself
+  if (state === 'title' && !XMAS_FORCED && xmasDay() !== XMAS) { location.reload(); return; }
+  if (state === 'board' || state === 'settings' || state === 'cards' || state === 'news') return;   // the leaderboard, Settings, What's New and All Cards pause everything, the game clock included, so nothing moves on underneath
   if (state === 'shop' && RUN_STATES.includes(shopFrom)) {   // the shop pauses the game too; only its own glow keeps moving
     time += dt; gemFlash = Math.max(0, gemFlash - dt * 1.5); return;
   }
   time += dt;
+  if (grin) grin.t += dt;
   if (keys.ArrowLeft || keys.KeyA) aimX = clampAim(aimX - 650 * dt);
   if (keys.ArrowRight || keys.KeyD) aimX = clampAim(aimX + 650 * dt);
 
@@ -1426,8 +1611,9 @@ function update(dt) {
   }
   chips = chips.filter(c => c.fade > 0);
 
+  stepSleigh(dt); xmasGlow = Math.max(0, xmasGlow - dt * 0.8);
   // The round ends when the whole stack has been dropped and the board is clear
-  if (state === 'play' && chipsDropped > 0 && liveChips().length === 0 && chipsLeft === 0 && !freePlay) endLevel();
+  if (state === 'play' && chipsDropped > 0 && liveChips().length === 0 && chipsLeft === 0 && !freePlay && !(sleigh && sleigh.drops.length)) endLevel();
 
   for (const p of pegs) p.flash = Math.max(0, p.flash - dt * 3);
   for (const s of sticks) s.flash = Math.max(0, s.flash - dt * 3);
@@ -1447,9 +1633,10 @@ function update(dt) {
     const k = Math.min(1, (time - wheel.start) / wheel.dur), e = 1 - Math.pow(1 - k, 4);
     wheel.rot = wheel.from + (wheel.to - wheel.from) * e;
     const seg = wedgeAt(wheel.rot);
-    if (seg !== wheel.lastSeg) { wheel.lastSeg = seg; sfx.card(); }
+    if (seg !== wheel.lastSeg) { wheel.lastSeg = seg; (sfx.wheelTick || sfx.card)(); }
     if (k >= 1) { wheel.spinning = false; wheel.doneAt = time; spinResult(); }
   }
+  if (XMAS && state === 'upgrade') giftStep();
   refreshHover();
 }
 function refreshHover() {
@@ -1504,7 +1691,7 @@ function continueRun() {
 // moved with every physics change; a slot's are set exactly). Once per run (jpUsed), never in the Death Match (no Perk
 // Wheel there). Every result is a head start on the NEXT round's goal, banked into the round score when it starts,
 // and most add an upgrade. The result is drawn first, then the reels are made to stop on it.
-const SLOT_SYMS = { jackpot: 'JACKPOT', megaBonanza: 'MEGA BONANZA', cloneStorm: 'CLONE STORM', midasTrio: 'MIDAS TRIO', goldenStack: 'GOLDEN STACK' };
+const SLOT_SYMS = { jackpot: 'JACKPOT', megaBonanza: XMAS ? "SANTA'S SACK" : 'MEGA BONANZA', cloneStorm: 'CLONE STORM', midasTrio: 'MIDAS TRIO', goldenStack: 'GOLDEN STACK' };
 const SLOT_UPS = ['megaBonanza', 'cloneStorm', 'midasTrio', 'goldenStack'];
 // what each reel shows going round (JACKPOT only once, so it looks rare)
 const SLOT_STRIP = ['jackpot', 'megaBonanza', 'cloneStorm', 'midasTrio', 'goldenStack', 'cloneStorm', 'megaBonanza', 'goldenStack', 'midasTrio', 'cloneStorm', 'megaBonanza', 'midasTrio'];
@@ -1600,24 +1787,26 @@ function drawSlotSym(id, x, y) {
   fitText(SLOT_SYMS[id], x, y + 42, 22, 176, '#ffffff', 'center', '900');
 }
 function drawJackpot() {
-  ctx.fillStyle = 'rgba(3,10,18,0.96)'; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = 'rgba(3,10,18,0.96)'; ctx.fillRect(0, 0, W, H); if (XMAS) xmasBackdrop();
   // the lit sign on top, ringed with chasing bulbs (they race while the reels spin and after a win)
   const sl = CX - 400, st = 8, sw = 800, sh2 = 104, fast = jp.phase !== 'aim' && !(jp.phase === 'done' && jp.prize.kind === 'miss');
   rrect(sl, st, sw, sh2, 26); const sg = ctx.createLinearGradient(0, st, 0, st + sh2); sg.addColorStop(0, '#b3121f'); sg.addColorStop(1, '#5a0710'); ctx.fillStyle = sg; ctx.fill();
-  ctx.lineWidth = 6; ctx.strokeStyle = '#e8eef6'; ctx.stroke();
+  ctx.lineWidth = 6; ctx.strokeStyle = '#e8eef6'; ctx.stroke(); if (XMAS) candyStroke(9, '#1f9d55', 20);
   const bulbs = [], nb = 24;
   for (let i = 0; i <= nb; i++) bulbs.push([sl + 18 + i * (sw - 36) / nb, st + 14], [sl + sw - 18 - i * (sw - 36) / nb, st + sh2 - 14]);
   bulbs.forEach(([bx, by], i) => { const on = (Math.floor(time * (fast ? 14 : 5)) + i) % 3 === 0;
-    ctx.beginPath(); ctx.arc(bx, by, 5, 0, Math.PI * 2); ctx.fillStyle = on ? '#fff8d0' : 'rgba(255,200,80,0.35)'; if (on) { ctx.shadowColor = '#ffd76a'; ctx.shadowBlur = 12; } ctx.fill(); ctx.shadowBlur = 0; });
+    ctx.beginPath(); ctx.arc(bx, by, 5, 0, Math.PI * 2); ctx.fillStyle = XMAS ? XMAS_LIGHTS[i % 5] : on ? '#fff8d0' : 'rgba(255,200,80,0.35)'; if (XMAS) ctx.globalAlpha = on ? 1 : 0.4; if (on) { ctx.shadowColor = XMAS ? XMAS_LIGHTS[i % 5] : '#ffd76a'; ctx.shadowBlur = 12; } ctx.fill(); ctx.shadowBlur = 0; ctx.globalAlpha = 1; });
+  if (XMAS) { drawSantaHat(sl + 62, st + 70, 0.8, -0.2); drawLitTree(240, 720, 430); drawLitTree(1712, 720, 430); }
   text('JACKPOT SLOTS', CX, st + sh2 / 2 + 2, 62, C.gold, 'center', '900', 26);
   const lastSpinning = jp.phase === 'spin' && jp.reels[0].stopped && jp.reels[1].stopped && !jp.reels[2].stopped;
   fitText(jp.phase === 'aim' ? `Next goal: ${money(jp.base)}. Pull the lever! Three JACKPOTs meet the whole goal.` : jp.phase === 'spin' ? (lastSpinning && jp.tease ? 'Come on...' : 'Spinning...') : '',
-    CX, 136, 24, W - 200, '#ffffff', 'center', '600');
+    CX, XMAS ? 133 : 136, 24, W - 200, '#ffffff', 'center', '600');
   // the cabinet
   const cl = CX - 440, ct = 160, cw = 880, ch = 540;
   rrect(cl, ct, cw, ch, 44); const g = ctx.createLinearGradient(0, ct, 0, ct + ch); g.addColorStop(0, '#9c1020'); g.addColorStop(0.5, '#6a0914'); g.addColorStop(1, '#2a0307'); ctx.fillStyle = g; ctx.fill();
   const chrome = ctx.createLinearGradient(0, ct, 0, ct + ch); chrome.addColorStop(0, '#ffffff'); chrome.addColorStop(0.3, '#9aa6b5'); chrome.addColorStop(0.55, '#f2f5f9'); chrome.addColorStop(1, '#6f7b8a');
   ctx.lineWidth = 10; ctx.strokeStyle = chrome; ctx.shadowColor = 'rgba(255,215,106,0.5)'; ctx.shadowBlur = 24; ctx.stroke(); ctx.shadowBlur = 0;
+  if (XMAS) { candyStroke(13, '#1f9d55', 26); snowCap(cl + 36, ct - 3, cw - 72, 7); drawHolly(cl + 34, ct + 40, 1.4); drawHolly(cl + cw - 34, ct + 40, 1.4, -1); drawBow(CX, ct + 24, 0.6); }
   rrect(CX - SLOT_GAP - SLOT_RW / 2 - 26, SLOT_Y - 196, 2 * SLOT_GAP + SLOT_RW + 52, 392, 22); ctx.fillStyle = '#14060a'; ctx.fill();   // the reel bay
   ctx.lineWidth = 5; ctx.strokeStyle = C.gold; ctx.stroke();
   // the reels
@@ -1662,12 +1851,13 @@ function drawJackpot() {
   const lc = ctx.createLinearGradient(lx - 30, 0, lx + 30, 0); lc.addColorStop(0, '#6f7b8a'); lc.addColorStop(0.45, '#ffffff'); lc.addColorStop(1, '#5b6675');
   rrect(cl + cw - 4, pivot - 20, lx - (cl + cw) - 20, 40, 8); ctx.fillStyle = lc; ctx.fill();
   rrect(lx - 30, pivot - 40, 60, 80, 14); ctx.fillStyle = lc; ctx.fill();
-  ctx.lineWidth = 16; ctx.lineCap = 'round'; ctx.strokeStyle = lc; ctx.beginPath(); ctx.moveTo(lx, pivot); ctx.lineTo(lx, ky); ctx.stroke(); ctx.lineCap = 'butt';
+  ctx.lineWidth = 16; ctx.lineCap = 'round'; ctx.strokeStyle = lc; ctx.beginPath(); ctx.moveTo(lx, pivot); ctx.lineTo(lx, ky); ctx.stroke(); ctx.lineCap = 'butt'; if (XMAS) candyStroke(16, XC.red, 18);
   ctx.beginPath(); ctx.arc(lx, ky, 34, 0, Math.PI * 2); ctx.fillStyle = '#e0303a'; ctx.shadowColor = '#ff5a5a'; ctx.shadowBlur = jp.phase === 'aim' ? 18 + 12 * Math.sin(time * 5) : 0; ctx.fill(); ctx.shadowBlur = 0;
   ctx.beginPath(); ctx.arc(lx - 10, ky - 10, 10, 0, Math.PI * 2); ctx.fillStyle = 'rgba(255,255,255,0.45)'; ctx.fill();
   // below: the pay table, or what you won
   const pl = CX - 520, pt = 735, pw = 1040, ph = 260;
   rrect(pl, pt, pw, ph, 26); ctx.fillStyle = 'rgba(4,13,23,0.92)'; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(255,197,61,0.6)'; ctx.stroke();
+  if (XMAS) { candyStroke(8, XC.red, 18); snowCap(pl + 24, pt - 2, pw - 48, 11); }
   if (jp.phase !== 'done') {
     const rows = [['3 x JACKPOT', `The whole goal: ${money(jp.base)}`, C.gold],
       ['3 of a prize', `That prize twice + ${money(slotRound(jp.base * SLOT_SHARE.triple))}`, '#ffffff'],
@@ -1789,7 +1979,386 @@ function box(x, y, w, h, title, titleColor) {
   ctx.fillStyle = g; ctx.fill();
   ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(255,197,61,0.75)'; ctx.stroke();
   rrect(x + 5, y + 5, w - 10, h - 10, 14); ctx.lineWidth = 1.5; ctx.strokeStyle = 'rgba(46,230,214,0.35)'; ctx.stroke();
+  if (XMAS && w > 600) xmasFrame(x, y, w, h, 18);
+  else if (XMAS && title !== 'UPGRADES') snowCap(x + 8, y, w - 16, 10);   // no snow on the Upgrades box or on any wall (user, 2026-12-23)
   if (title) fitText(title, x + w / 2, y + 28, 22, w - 24, titleColor || C.teal, 'center', '800');
+}
+
+// ---------- Christmas (user, 2026-12-23) ----------
+// All of the Christmas looks. Nothing here runs unless XMAS is on (see the top of the file).
+const XC = { red: '#d3202f', green: '#1f9d55', snow: '#f4faff', ice: '#cdeaff', frost: '#9fe3ff' };   // frost: the dates, and the level and round names (user, 2026-12-23: not gold at Christmas)
+const XMAS_LIGHTS = ['#ff4b4b', '#3ddc84', '#ffd24d', '#4aa8ff', '#ff7ad9'];
+let xmasGlow = 0;   // the fairy lights all light up for a moment on a big pocket
+const flakes = Array.from({ length: LITE ? 45 : 150 }, () => ({ x: Math.random() * W, y: Math.random() * H, v: 28 + Math.random() * 60, r: 1 + Math.random() * 2.8, p: Math.random() * 6.3, a: 0.35 + Math.random() * 0.5 }));
+function drawSnowfall() {
+  ctx.fillStyle = '#ffffff';
+  for (const f of flakes) {
+    ctx.globalAlpha = f.a;
+    const y = (f.y + time * f.v) % (H + 20) - 10, x = f.x + Math.sin(time * 0.7 + f.p) * 22;
+    ctx.beginPath(); ctx.arc(x, y, f.r, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+// a lumpy line of snow lying on a flat top edge; the lumps come from the place, so they never flicker
+function snowCap(x, y, w, h = 12) {
+  const n = Math.max(3, Math.round(w / 34)), sw = w / n;
+  ctx.beginPath(); ctx.moveTo(x, y + 3);
+  for (let i = 0; i < n; i++) {
+    const k = 0.65 + 0.35 * Math.abs(Math.sin((x + i * 47) * 1.7));
+    ctx.quadraticCurveTo(x + (i + 0.5) * sw, y - h * 1.7 * k, x + (i + 1) * sw, y - (i < n - 1 ? h * 0.25 : -3));
+  }
+  for (let i = n; i > 0; i--) {   // the soft drips under it
+    const k = Math.abs(Math.sin((x + i * 31) * 2.3));
+    ctx.quadraticCurveTo(x + (i - 0.5) * sw, y + 4 + h * 0.8 * k, x + (i - 1) * sw, y + 3);
+  }
+  ctx.closePath(); ctx.fillStyle = XC.snow; ctx.fill();
+}
+function pine(x, base, h, dark = '#0d3a33', snow = true) {
+  const w = h * 0.42;
+  ctx.fillStyle = '#2a1a14'; ctx.fillRect(x - h * 0.035, base - h * 0.1, h * 0.07, h * 0.12);
+  for (let k = 0; k < 3; k++) {
+    const top = base - h + k * h * 0.24, bot = top + h * 0.42, hw = w * (0.5 + k * 0.25);
+    ctx.fillStyle = dark; ctx.beginPath(); ctx.moveTo(x, top); ctx.lineTo(x + hw, bot); ctx.lineTo(x - hw, bot); ctx.closePath(); ctx.fill();
+    if (!snow) continue;
+    ctx.fillStyle = 'rgba(235,246,255,0.85)'; ctx.beginPath(); ctx.moveTo(x, top); ctx.lineTo(x + hw * 0.45, top + (bot - top) * 0.45);
+    ctx.lineTo(x + hw * 0.15, top + (bot - top) * 0.36); ctx.lineTo(x - hw * 0.12, top + (bot - top) * 0.5); ctx.lineTo(x - hw * 0.45, top + (bot - top) * 0.45); ctx.closePath(); ctx.fill();
+  }
+}
+function hill(y, amp, k, color) {
+  ctx.fillStyle = color; ctx.beginPath(); ctx.moveTo(0, H);
+  for (let x = 0; x <= W; x += 40) ctx.lineTo(x, y + Math.sin(x * 0.0042 + k) * amp + Math.sin(x * 0.011 + k * 2) * amp * 0.35);
+  ctx.lineTo(W, H); ctx.closePath(); ctx.fill();
+}
+function drawXmasBackground() {
+  const g = ctx.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, '#071233'); g.addColorStop(0.6, '#14356b'); g.addColorStop(1, '#3a6aa3');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  hill(770, 46, 1, '#5d8fc4');
+  for (let i = 0; i < 26; i++) pine(20 + i * 76, 860 + Math.sin(i * 2.1) * 26, 150 + 70 * Math.abs(Math.sin(i * 1.7)), '#123f4a');
+  hill(880, 34, 3, '#a9cdec');
+  for (const [x, b, h] of [[340, 960, 300], [1590, 955, 310], [15, 1000, 260], [1908, 1000, 270]]) pine(x, b, h, '#0e4a35');
+  hill(985, 22, 5, '#eef7ff');
+}
+// inside the cabinet: a frosty night with far hills, dark enough that every piece still stands out
+function drawXmasInside() {
+  ctx.save(); cabinetPath(0); ctx.clip();
+  const g = ctx.createLinearGradient(0, 64, 0, 1062);
+  g.addColorStop(0, '#0a1a44'); g.addColorStop(0.6, '#0e2b5c'); g.addColorStop(1, '#1b4a80');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  hill(660, 40, 2, 'rgba(70,120,180,0.22)');
+  ctx.globalAlpha = 0.3; for (let i = 0; i < 13; i++) pine(L + 30 + i * 86, 840 + Math.sin(i * 1.9) * 16, 150 + 60 * Math.abs(Math.sin(i * 2.3)), '#0a2f46'); ctx.globalAlpha = 1;
+  hill(815, 18, 4, 'rgba(150,195,235,0.22)');
+  ctx.restore();
+}
+function drawXmasCabinetTop() {   // snow and icicles that never move, on the cabinet layer
+  const top = CAB.t - 28;
+  // candy cane edge
+  cabinetPath(28); ctx.lineWidth = 9; ctx.strokeStyle = '#ffffff'; ctx.stroke();
+  ctx.setLineDash([20, 20]); ctx.strokeStyle = XC.red; ctx.stroke(); ctx.setLineDash([]);
+  // icicles under the top edge
+  for (let i = 0; i < 44; i++) {
+    const x = CAB.l + 46 + i * ((CAB.r - CAB.l - 92) / 43), h = 9 + 15 * Math.abs(Math.sin(i * 2.7));
+    if (Math.abs(x - CX) < 236) continue;   // not over the sign
+    const g = ctx.createLinearGradient(0, CAB.t, 0, CAB.t + h); g.addColorStop(0, '#ffffff'); g.addColorStop(1, 'rgba(160,215,255,0.35)');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(x - 6, CAB.t + 1); ctx.lineTo(x + 6, CAB.t + 1); ctx.lineTo(x, CAB.t + h); ctx.closePath(); ctx.fill();
+  }
+  snowCap(CAB.l + 6, top + 2, CX - 236 - CAB.l - 6, 15);
+  snowCap(CX + 236, top + 2, CAB.r - 6 - CX - 236, 15);
+}
+function drawSantaHat(x, y, k = 1, tilt = -0.25) {
+  ctx.save(); ctx.translate(x, y); ctx.rotate(tilt); ctx.scale(k, k);
+  ctx.fillStyle = XC.red; ctx.beginPath(); ctx.moveTo(-30, 0); ctx.quadraticCurveTo(-18, -46, 22, -44); ctx.quadraticCurveTo(48, -40, 50, -12); ctx.quadraticCurveTo(38, -26, 24, -24); ctx.lineTo(30, 0); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = XC.snow; rrect(-36, -6, 72, 16, 8); ctx.fill();
+  ctx.beginPath(); ctx.arc(50, -8, 10, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+}
+// Plain pegs are peppermints and frosted baubles in turn. Each is painted once and then copied, so a full board costs nothing extra.
+let pegArt = null;
+function buildPegArt() {
+  const old = ctx, S = 80, mk = paint => { const c = document.createElement('canvas'); c.width = c.height = S; ctx = c.getContext('2d'); ctx.translate(S / 2, S / 2); ctx.scale(3, 3); paint(); return c; };
+  try {
+    const mint = mk(() => {
+      ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(0, 0, 9, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#e2394a';
+      for (let k = 0; k < 6; k++) { const a = k * Math.PI / 3; ctx.beginPath(); ctx.moveTo(0, 0); ctx.quadraticCurveTo(Math.cos(a) * 6, Math.sin(a) * 6, Math.cos(a + 0.45) * 9, Math.sin(a + 0.45) * 9); ctx.arc(0, 0, 9, a + 0.45, a + 0.97); ctx.quadraticCurveTo(Math.cos(a + 0.52) * 6, Math.sin(a + 0.52) * 6, 0, 0); ctx.fill(); }
+      ctx.fillStyle = 'rgba(255,255,255,0.65)'; ctx.beginPath(); ctx.arc(-3, -3.4, 2.4, 0, Math.PI * 2); ctx.fill();
+    });
+    const ball = mk(() => {
+      ctx.fillStyle = '#b9c6d4'; ctx.fillRect(-2.5, -11.5, 5, 4);
+      const g = ctx.createRadialGradient(-3, -3, 1, 0, 0, 9.5); g.addColorStop(0, '#ffffff'); g.addColorStop(0.55, '#d3e9fb'); g.addColorStop(1, '#86aed2');
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, 9, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,0.95)'; ctx.lineWidth = 1; for (let k = 0; k < 3; k++) { const a = k * Math.PI / 3; ctx.beginPath(); ctx.moveTo(-Math.cos(a) * 5, -Math.sin(a) * 5); ctx.lineTo(Math.cos(a) * 5, Math.sin(a) * 5); ctx.stroke(); }
+    });
+    pegArt = [mint, ball];
+  } finally { ctx = old; }
+}
+function drawXmasPeg(p) {
+  if (!pegArt) buildPegArt();
+  const s = 80 / 3 * (p.r / 8.6);
+  ctx.drawImage(pegArt[(p.row || 0) % 2], p.x - s / 2, p.y - s / 2, s, s);
+}
+// A wall at Christmas: a straight candy cane, white with slanted stripes in the wall's own colour
+function drawCandyWall(s, col, spent) {
+  const len = Math.hypot(s.x2 - s.x1, s.y2 - s.y1), w = s.kind === 'bouncy' ? 6 : 5.2;
+  ctx.save(); ctx.translate(s.x1, s.y1); ctx.rotate(Math.atan2(s.y2 - s.y1, s.x2 - s.x1)); ctx.lineCap = 'round';
+  const line = (y, lw, c) => { ctx.strokeStyle = c; ctx.lineWidth = lw; ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(len, y); ctx.stroke(); };
+  ctx.shadowColor = col; ctx.shadowBlur = (spent ? 6 : 14) + 14 * (s.flash || 0);
+  line(0, w * 2 + 2.5, col); ctx.shadowBlur = 0;
+  line(0, w * 2 - 0.5, '#ffffff');
+  const n = Math.max(2, Math.round(len / 13)), step = len / n, h = w - 0.2;
+  ctx.fillStyle = col; ctx.beginPath();
+  for (let i = 0; i < n; i++) { const a = i * step + step * 0.12; ctx.moveTo(a, h); ctx.lineTo(a + step * 0.52, h); ctx.lineTo(a + step * 0.52 + 4, -h); ctx.lineTo(a + 4, -h); ctx.closePath(); }
+  ctx.fill();
+  line(-w * 0.4, 1.6, 'rgba(255,255,255,0.6)');
+  ctx.restore();
+}
+function drawHolly(x, y, k, flip = 1) {
+  ctx.save(); ctx.translate(x, y); ctx.scale(k * flip, k);
+  for (const a of [-0.35, 1.2]) {
+    ctx.save(); ctx.rotate(a); ctx.fillStyle = '#23a455'; ctx.strokeStyle = '#0c4d28'; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(0, 0);
+    ctx.quadraticCurveTo(5, -10, 10, -6); ctx.quadraticCurveTo(15, -13, 19, -6); ctx.quadraticCurveTo(24, -8, 32, 0); ctx.quadraticCurveTo(24, 8, 19, 6); ctx.quadraticCurveTo(15, 13, 10, 6); ctx.quadraticCurveTo(5, 10, 0, 0);
+    ctx.fill(); ctx.stroke(); ctx.beginPath(); ctx.moveTo(2, 0); ctx.lineTo(28, 0); ctx.stroke(); ctx.restore();
+  }
+  for (const [bx, by] of [[0, -3], [6, 4], [-3, 5]]) { ctx.fillStyle = '#e02636'; ctx.beginPath(); ctx.arc(bx, by, 5, 0, Math.PI * 2); ctx.fill(); ctx.fillStyle = 'rgba(255,255,255,0.8)'; ctx.beginPath(); ctx.arc(bx - 1.5, by - 1.5, 1.4, 0, Math.PI * 2); ctx.fill(); }
+  ctx.restore();
+}
+// Every card at Christmas (user, 2026-12-23): a candy cane border in its rarity colour, snow on top, holly in the
+// corners and faint snowflakes. The background keeps the rarity colour; the three Christmas cards are red to green.
+function dressCard(x, y, rar, hov) {
+  ctx.save(); rrect(x, y, CARD_W, CARD_H, 26); ctx.clip();
+  ctx.strokeStyle = 'rgba(255,255,255,0.13)'; ctx.lineWidth = 2;
+  for (const [fx, fy, r] of [[42, 215, 17], [292, 228, 13], [36, 432, 14], [288, 418, 20], [52, 112, 10], [284, 112, 13]]) {
+    ctx.beginPath(); for (let k = 0; k < 6; k++) { const a = k * Math.PI / 3, c = Math.cos(a), q = Math.sin(a), px = x + fx, py = y + fy;
+      ctx.moveTo(px, py); ctx.lineTo(px + c * r, py + q * r);
+      for (const d of [-0.5, 0.5]) { ctx.moveTo(px + c * r * 0.6, py + q * r * 0.6); ctx.lineTo(px + Math.cos(a + d) * r * 0.95, py + Math.sin(a + d) * r * 0.95); } } ctx.stroke();
+  }
+  ctx.restore();
+  rrect(x, y, CARD_W, CARD_H, 26);
+  ctx.lineWidth = hov ? 12 : 9; ctx.strokeStyle = '#ffffff'; ctx.shadowColor = rar.color; ctx.shadowBlur = hov ? 34 : 14; ctx.stroke(); ctx.shadowBlur = 0;
+  ctx.setLineDash([18, 16]); ctx.strokeStyle = rar.color; ctx.stroke(); ctx.setLineDash([]);
+  snowCap(x + 20, y - 2, CARD_W - 40, 14);
+  drawHolly(x + 24, y + 26, 0.95); drawHolly(x + CARD_W - 24, y + 26, 0.95, -1);
+}
+// the wrapped present; open: the lid is off and the box is empty until the next round
+function drawPresent(x, y, k = 1, open = false) {
+  ctx.save(); ctx.translate(x, y); ctx.scale(k, k);
+  if (open) {
+    ctx.globalAlpha *= 0.5;
+    ctx.fillStyle = '#7d1420'; ctx.fillRect(-10, -4, 20, 14); ctx.fillStyle = '#e8f3ff'; ctx.fillRect(-2, -4, 4, 14);
+    ctx.save(); ctx.translate(11, -9); ctx.rotate(0.6); ctx.fillStyle = XC.red; ctx.fillRect(-11, -2.5, 22, 5); ctx.restore();
+  } else {
+    ctx.fillStyle = XC.red; ctx.fillRect(-11, -5, 22, 16); ctx.fillStyle = '#ef3b4b'; ctx.fillRect(-13, -9, 26, 6);
+    ctx.fillStyle = '#ffffff'; ctx.fillRect(-2.5, -9, 5, 20); ctx.fillRect(-11, 1, 22, 3.5);
+    ctx.lineWidth = 2.6; ctx.strokeStyle = '#ffffff';
+    ctx.beginPath(); ctx.ellipse(-5, -12.5, 5, 3, 0.5, 0, Math.PI * 2); ctx.stroke(); ctx.beginPath(); ctx.ellipse(5, -12.5, 5, 3, -0.5, 0, Math.PI * 2); ctx.stroke();
+  }
+  ctx.restore();
+}
+// a little Christmas tree with a star on top, so it can't be mistaken for the round gold peg or the orange Midas star
+function drawTreePeg(x, y, k = 1, f = 0) {
+  ctx.save(); ctx.translate(x, y); ctx.scale(k, k);
+  ctx.fillStyle = '#7a4a24'; ctx.fillRect(-2, 9, 4, 5);
+  ctx.fillStyle = XC.green; ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1;
+  for (const [t, b, w] of [[-9, 0, 7], [-4, 5, 9.5], [1, 11, 12]]) { ctx.beginPath(); ctx.moveTo(0, t); ctx.lineTo(w, b); ctx.lineTo(-w, b); ctx.closePath(); ctx.fill(); ctx.stroke(); }
+  for (const [dx, dy, c] of [[-4, 3, '#ff4b4b'], [4, 8, '#4aa8ff'], [-6, 9, '#ffd24d'], [2, -1, '#ff7ad9']]) { ctx.fillStyle = c; ctx.beginPath(); ctx.arc(dx, dy, 1.6, 0, Math.PI * 2); ctx.fill(); }
+  ctx.shadowColor = '#fff3a8'; ctx.shadowBlur = 10 + 6 * Math.sin(time * 5 + x) + 16 * f;
+  ctx.fillStyle = '#fff3a8'; starPath(0, -12, 7 + 2 * f, 3); ctx.fill(); ctx.shadowBlur = 0;
+  ctx.restore();
+}
+function drawSleighBody(x, y, k = 1) {   // Santa in his sleigh, facing right
+  ctx.save(); ctx.translate(x, y); ctx.scale(k, k);
+  // sack of presents behind
+  ctx.fillStyle = '#8a5a2b'; ctx.beginPath(); ctx.ellipse(-24, -20, 19, 20, -0.2, 0, Math.PI * 2); ctx.fill();
+  drawPresent(-30, -40, 0.7); drawPresent(-15, -39, 0.55);
+  // Santa
+  ctx.fillStyle = XC.red; ctx.beginPath(); ctx.ellipse(10, -16, 15, 19, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#ffd9bd'; ctx.beginPath(); ctx.arc(13, -40, 9.5, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.ellipse(15, -33, 10, 8, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#1c1c22'; ctx.beginPath(); ctx.arc(17, -42, 1.5, 0, Math.PI * 2); ctx.fill();
+  drawSantaHat(11, -46, 0.36, -0.1);
+  ctx.strokeStyle = XC.red; ctx.lineWidth = 8; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(14, -22); ctx.lineTo(32, -24); ctx.stroke();
+  ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(35, -24, 5, 0, Math.PI * 2); ctx.fill();
+  // the sleigh
+  ctx.fillStyle = '#a3131f'; ctx.beginPath(); ctx.moveTo(-50, -30); ctx.quadraticCurveTo(-46, 12, -24, 12); ctx.lineTo(30, 12); ctx.quadraticCurveTo(52, 8, 48, -20); ctx.quadraticCurveTo(38, -6, 22, -8); ctx.lineTo(-20, -8); ctx.quadraticCurveTo(-38, -10, -50, -30); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = C.gold; ctx.lineWidth = 3; ctx.stroke();
+  ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(-46, 24); ctx.lineTo(44, 24); ctx.quadraticCurveTo(62, 22, 58, 6); ctx.moveTo(-26, 12); ctx.lineTo(-26, 24); ctx.moveTo(26, 12); ctx.lineTo(26, 24); ctx.stroke();
+  ctx.lineCap = 'butt'; ctx.restore();
+}
+function drawReindeer(x, y, k, ph, nose) {
+  ctx.save(); ctx.translate(x, y); ctx.scale(k, k);
+  ctx.strokeStyle = '#7a4a2a'; ctx.lineWidth = 4; ctx.lineCap = 'round'; ctx.beginPath();
+  for (const [lx, d] of [[-13, 0], [-9, 1.6], [11, 0.8], [15, 2.4]]) { const s = Math.sin(time * 11 + ph + d) * 9; ctx.moveTo(lx, 6); ctx.lineTo(lx + s, 25); } ctx.stroke();
+  ctx.fillStyle = '#96603a'; ctx.beginPath(); ctx.ellipse(0, 0, 21, 10.5, -0.08, 0, Math.PI * 2); ctx.fill();
+  ctx.lineWidth = 9; ctx.strokeStyle = '#96603a'; ctx.beginPath(); ctx.moveTo(15, -3); ctx.lineTo(25, -19); ctx.stroke();
+  ctx.beginPath(); ctx.ellipse(30, -22, 9.5, 6, 0.25, 0, Math.PI * 2); ctx.fill();
+  ctx.lineWidth = 2.2; ctx.strokeStyle = '#d8b88c'; ctx.beginPath(); ctx.moveTo(25, -27); ctx.lineTo(19, -41); ctx.moveTo(22, -34); ctx.lineTo(28, -40); ctx.moveTo(28, -27); ctx.lineTo(29, -42); ctx.moveTo(29, -35); ctx.lineTo(36, -40); ctx.stroke();
+  ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(-21, -4, 4, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#1c1c22'; ctx.beginPath(); ctx.arc(30, -24, 1.4, 0, Math.PI * 2); ctx.fill();
+  if (nose) glowDot(39, -21, 3.6, '#ff3b3b', 16); else { ctx.beginPath(); ctx.arc(39, -21, 2.4, 0, Math.PI * 2); ctx.fill(); }
+  ctx.strokeStyle = XC.red; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(10, -9); ctx.lineTo(12, 9); ctx.stroke();
+  ctx.lineCap = 'butt'; ctx.restore();
+}
+const sleighX = () => L - 330 + (sleigh.t - SLEIGH_WAIT) * SLEIGH_SPEED;
+function drawSleigh() {
+  if (!sleigh || state !== 'play' || sleigh.t < SLEIGH_WAIT) return;
+  const x = sleighX(); if (x > R + 330) return;
+  const y = 176 + Math.sin(time * 3) * 7;
+  ctx.save(); cabinetPath(0); ctx.clip();
+  ctx.strokeStyle = 'rgba(255,220,140,0.9)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(x + 36, y - 22); ctx.lineTo(x + 235, y - 6); ctx.stroke();
+  drawReindeer(x + 100, y + 2 + Math.sin(time * 5) * 3, 0.95, 0, false);
+  drawReindeer(x + 165, y - 2 + Math.sin(time * 5 + 1) * 3, 0.95, 2, false);
+  drawReindeer(x + 230, y - 5 + Math.sin(time * 5 + 2) * 3, 0.95, 4, true);
+  drawSleighBody(x, y, 1);
+  for (let i = 0; i < 12; i++) {   // the sparkling trail behind it
+    const q = (i / 12 + time * 0.6) % 1; ctx.globalAlpha = (1 - q) * 0.9; ctx.fillStyle = i % 2 ? '#fff3a8' : '#ffffff';
+    starPath(x - 55 - q * 190, y + 10 + Math.sin(i * 4 + time * 2) * 16, 5, 2); ctx.fill();
+  }
+  ctx.restore(); ctx.globalAlpha = 1;
+}
+function drawChipSnow() {   // the powder each falling chip leaves behind
+  if (LITE) return;
+  ctx.fillStyle = '#ffffff';
+  for (const c of chips) if (!c.landed) for (let i = 0; i < c.trail.length - 3; i += 3) {
+    const t = c.trail[i]; ctx.globalAlpha = 0.12 + 0.05 * i;
+    ctx.beginPath(); ctx.arc(t.x + Math.sin(i * 9 + t.y) * 7, t.y, 1.6 + i * 0.16, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+function drawXmasTitle() {
+  text('CHRISTMAS EDITION', CX, 116, 44, '#ffffff', 'center', '900', 18);
+  if (giftReady()) button('gift', 'OPEN YOUR CHRISTMAS GIFT', CX - 260, 930, 520, 76, '#ff4b4b', true, 30);
+  else if (giftOpened) text('+25 GEMS!  MERRY CHRISTMAS!', CX, 968, 40, '#fff3a8', 'center', '900', 18);
+  if (giftReady()) drawPresent(CX - 300, 970, 2.2 + 0.15 * Math.sin(time * 4)), drawPresent(CX + 300, 970, 2.2 + 0.15 * Math.sin(time * 4 + 2));
+}
+
+// ---- The rest of the game at Christmas (user, 2026-12-23: "every aspect of the game") ----
+// strokes the path that's already there as a candy cane: white with stripes in one colour
+function candyStroke(lw, col, dash = 16) {
+  ctx.lineWidth = lw; ctx.strokeStyle = '#ffffff'; ctx.stroke();
+  ctx.setLineDash([dash, dash * 0.9]); ctx.strokeStyle = col; ctx.stroke(); ctx.setLineDash([]);
+}
+// what every full screen gets behind its words: falling snow, and a lit garland across the top
+let garlandArt = null;
+const garlandY = x => 4 + 32 * Math.sin(Math.PI * ((x % 240) / 240));
+function xmasBackdrop() {
+  drawSnowfall();
+  if (!garlandArt) {
+    const old = ctx; garlandArt = document.createElement('canvas'); garlandArt.width = W; garlandArt.height = 70;
+    try { ctx = garlandArt.getContext('2d'); needles(i => { const x = i / 2600 * W; return [x, garlandY(x), Math.random() * Math.PI * 2]; }, 2600, 15); } finally { ctx = old; }
+  }
+  ctx.drawImage(garlandArt, 0, 0);
+  for (let i = 0; i < 40; i++) {
+    const x = 24 + i * 48, k = 0.5 + 0.5 * Math.sin(time * 3 + i * 2.1);
+    ctx.globalAlpha = 0.5 + 0.5 * k; glowDot(x, garlandY(x) + 9, 5 + k, XMAS_LIGHTS[i % 5], k > 0.6 ? 12 : 0);
+  }
+  ctx.globalAlpha = 1;
+}
+function needles(at, n, len) {   // pine needles, for the garland and the wreath
+  const greens = ['#0d4a2a', '#13663a', '#1c8249', '#0f5631', '#27965a']; ctx.lineCap = 'round';
+  for (let i = 0; i < n; i++) {
+    const [x, y, a] = at(i), l = len * (0.6 + Math.random() * 0.5);
+    ctx.strokeStyle = greens[(Math.random() * greens.length) | 0]; ctx.lineWidth = 2 + Math.random() * 1.4;
+    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); ctx.stroke();
+  }
+  ctx.lineCap = 'butt';
+}
+function xmasPill(x, y, w, h, color, on, hov) {   // buttons: red for the main one, green for the rest
+  rrect(x, y, w, h, h / 2);
+  const main = color === C.gold;
+  ctx.fillStyle = !on ? 'rgba(255,255,255,0.05)' : main ? (hov ? '#c22a38' : '#8f1522') : (hov ? '#1a7a4a' : '#0d4429'); ctx.fill();
+  if (!on) { ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(255,255,255,0.15)'; ctx.stroke(); return; }
+  candyStroke(hov ? 6 : 4.5, color, 14);
+  if (w > 150) snowCap(x + h * 0.42, y - 1, w - h * 0.84, 7);
+}
+function xmasFrame(x, y, w, h, r, col = XC.red) {   // the big boxes: candy cane edge, snow, holly
+  rrect(x, y, w, h, r); candyStroke(9, col, 20);
+  snowCap(x + 24, y - 2, w - 48, 13);
+  drawHolly(x + 30, y + 34, 1.15); drawHolly(x + w - 24, y + 66, 0.9, -1);
+}
+// ---- the wreath round the prize wheels ----
+const WREATH_COLORS = ['#c32232', '#17814a', '#c98d10', '#2f86c9', '#7d2f95', '#d4472f', '#0f6b58', '#3f5fb5'];
+let wreathArt = null;
+function drawWreath(r) {
+  if (!wreathArt) {
+    const old = ctx, S = 2 * (r + 80); wreathArt = document.createElement('canvas'); wreathArt.width = wreathArt.height = S;
+    try {
+      ctx = wreathArt.getContext('2d'); ctx.translate(S / 2, S / 2);
+      ctx.beginPath(); ctx.arc(0, 0, r + 23, 0, Math.PI * 2); ctx.lineWidth = 36; ctx.strokeStyle = '#0a3a21'; ctx.stroke();
+      needles(() => { const a = Math.random() * Math.PI * 2, q = r + 8 + Math.random() * 30; return [Math.cos(a) * q, Math.sin(a) * q, a + Math.PI / 2 + (Math.random() - 0.5) * 2.4]; }, 3600, 17);
+      ctx.fillStyle = 'rgba(244,250,255,0.9)';   // snow lies on the upper side
+      for (let i = 0; i < 230; i++) { const a = -Math.PI / 2 + (Math.random() - 0.5) * 2.7, q = r + 18 + Math.random() * 26; ctx.beginPath(); ctx.ellipse(Math.cos(a) * q, Math.sin(a) * q, 3 + Math.random() * 6, 2 + Math.random() * 2.5, 0, 0, Math.PI * 2); ctx.fill(); }
+      for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3; ctx.save(); ctx.translate(Math.cos(a) * (r + 24), Math.sin(a) * (r + 24)); ctx.rotate(a + 0.9); drawHolly(0, 0, 0.95); ctx.restore(); }
+    } finally { ctx = old; }
+  }
+  const s = wreathArt.width; ctx.drawImage(wreathArt, -s / 2, -s / 2);
+}
+function drawWreathLights(r) {   // twinkle, chase while it spins, and all flash when it stops
+  const flash = wheel.result >= 0 && time - wheel.doneAt < 2;
+  for (let i = 0; i < 30; i++) {
+    const a = i * Math.PI / 15 + 0.1, on = flash ? Math.sin(time * 16) > 0 : wheel.spinning ? (i + Math.floor(time * 14)) % 3 === 0 : Math.sin(time * 3 + i * 2.1) > -0.2;
+    ctx.globalAlpha = on ? 1 : 0.45; glowDot(Math.cos(a) * (r + 25), Math.sin(a) * (r + 25), on ? 7 : 5.5, XMAS_LIGHTS[i % 5], on ? 16 : 0);
+  }
+  ctx.globalAlpha = 1;
+}
+function drawBow(x, y, k) {
+  ctx.save(); ctx.translate(x, y); ctx.scale(k, k); ctx.strokeStyle = '#7d0f1a'; ctx.lineWidth = 2.5;
+  for (const f of [-1, 1]) {
+    ctx.save(); ctx.scale(f, 1);
+    ctx.fillStyle = '#b51a29'; ctx.beginPath(); ctx.moveTo(4, 4); ctx.lineTo(34, 40); ctx.lineTo(24, 38); ctx.lineTo(18, 46); ctx.lineTo(-2, 8); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#dc2a3a'; ctx.beginPath(); ctx.moveTo(0, 0); ctx.bezierCurveTo(18, -34, 58, -34, 56, -2); ctx.bezierCurveTo(56, 26, 18, 22, 0, 0); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = 'rgba(255,255,255,0.22)'; ctx.beginPath(); ctx.ellipse(32, -14, 14, 5, -0.2, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+  }
+  ctx.fillStyle = '#e8394a'; rrect(-11, -11, 22, 22, 7); ctx.fill(); ctx.stroke(); ctx.restore();
+}
+function drawBaubleHub(r) {   // the red ornament in the middle of the wheel
+  ctx.fillStyle = '#e5b43c'; rrect(-13, -r - 12, 26, 16, 4); ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = '#e5b43c'; ctx.beginPath(); ctx.arc(0, -r - 17, 7, 0, Math.PI * 2); ctx.stroke();
+  const g = ctx.createRadialGradient(-r * 0.35, -r * 0.4, 4, 0, 0, r); g.addColorStop(0, '#ff8c93'); g.addColorStop(0.35, '#d3202f'); g.addColorStop(1, '#6a0812');
+  ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fillStyle = g; ctx.fill(); ctx.lineWidth = 4; ctx.strokeStyle = '#ffe2b0'; ctx.stroke();
+}
+function drawStarPointer(x, tip) {
+  ctx.beginPath(); ctx.moveTo(x - 20, tip - 52); ctx.lineTo(x + 20, tip - 52); ctx.lineTo(x, tip); ctx.closePath();
+  ctx.fillStyle = '#ffe58a'; ctx.shadowColor = '#fff3a8'; ctx.shadowBlur = 22; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = '#a8741a'; ctx.stroke();
+  starPath(x, tip - 62, 34, 15); ctx.fillStyle = C.gold; ctx.fill(); ctx.shadowBlur = 0; ctx.stroke();
+  starPath(x - 3, tip - 65, 15, 7); ctx.fillStyle = 'rgba(255,255,255,0.6)'; ctx.fill();
+}
+// ---- chips are tree ornaments, in the chip's own colour. Painted once per colour and size, then copied. ----
+const ballArt = new Map();
+function xmasBall(color, r) {
+  const key = color + r; let c = ballArt.get(key); if (c) return c;
+  const old = ctx, K = 3, S = Math.ceil((2 * r + 24) * K); c = document.createElement('canvas'); c.width = c.height = S;
+  try {
+    ctx = c.getContext('2d'); ctx.translate(S / 2, S / 2); ctx.scale(K, K);
+    ctx.fillStyle = '#e5b43c'; ctx.fillRect(-r * 0.24, -r - r * 0.2, r * 0.48, r * 0.34); ctx.strokeStyle = '#e5b43c'; ctx.lineWidth = r * 0.09; ctx.beginPath(); ctx.arc(0, -r - r * 0.32, r * 0.16, 0, Math.PI * 2); ctx.stroke();
+    ctx.save(); ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.clip();
+    const g = ctx.createRadialGradient(-r * 0.35, -r * 0.4, r * 0.1, 0, 0, r); g.addColorStop(0, lite(color, 0.75)); g.addColorStop(0.5, color); g.addColorStop(1, shade(color, 0.4)); ctx.fillStyle = g; ctx.fillRect(-r, -r, 2 * r, 2 * r);
+    ctx.strokeStyle = color === CHIP_COLORS[0] ? '#d3202f' : 'rgba(255,255,255,0.85)'; ctx.lineWidth = r * 0.13;   // two bands and a zigzag
+    for (const q of [-0.36, 0.36]) { ctx.beginPath(); ctx.moveTo(-r, q * r); ctx.quadraticCurveTo(0, (q + 0.16) * r, r, q * r); ctx.stroke(); }
+    ctx.lineWidth = r * 0.09; ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.beginPath(); for (let i = 0; i <= 8; i++) ctx.lineTo(-r + i * r / 4, (i % 2 ? -0.12 : 0.24) * r); ctx.stroke();
+    const h = ctx.createRadialGradient(-r * 0.36, -r * 0.45, 0, -r * 0.36, -r * 0.45, r * 0.42); h.addColorStop(0, 'rgba(255,255,255,0.95)'); h.addColorStop(1, 'rgba(255,255,255,0)'); ctx.fillStyle = h; ctx.fillRect(-r, -r, 2 * r, 2 * r);
+    ctx.restore(); ctx.strokeStyle = shade(color, 0.35); ctx.lineWidth = 1.2; ctx.beginPath(); ctx.arc(0, 0, r - 0.6, 0, Math.PI * 2); ctx.stroke();
+  } finally { ctx = old; }
+  ballArt.set(key, c); return c;
+}
+function drawLitTree(x, base, h) {
+  pine(x, base, h, '#12603a');
+  for (let i = 0; i < 14; i++) {
+    const q = 0.2 + 0.68 * i / 13, sw = Math.sin(i * 2.4) * h * 0.2 * q, k = 0.5 + 0.5 * Math.sin(time * 3 + i * 2.1);
+    ctx.globalAlpha = 0.5 + 0.5 * k; glowDot(x + sw, base - h + q * h, h * 0.014 + 2 * k, XMAS_LIGHTS[i % 5], 12);
+  }
+  ctx.globalAlpha = 1; starPath(x, base - h - 4, h * 0.075, h * 0.033); ctx.fillStyle = '#ffe58a'; ctx.shadowColor = '#fff3a8'; ctx.shadowBlur = 20; ctx.fill(); ctx.shadowBlur = 0;
+}
+function drawSnowman(x, base) {
+  const ball = (y, r) => { const g = ctx.createRadialGradient(x - r * 0.3, y - r * 0.35, r * 0.1, x, y, r); g.addColorStop(0, '#ffffff'); g.addColorStop(1, '#a9c8e6'); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); };
+  ctx.strokeStyle = '#6b4526'; ctx.lineWidth = 7; ctx.lineCap = 'round'; ctx.beginPath();
+  const wv = Math.sin(time * 3) * 10; ctx.moveTo(x - 50, base - 175); ctx.lineTo(x - 118, base - 130); ctx.moveTo(x - 100, base - 142); ctx.lineTo(x - 122, base - 152);
+  ctx.moveTo(x + 50, base - 175); ctx.lineTo(x + 112, base - 235 + wv); ctx.moveTo(x + 100, base - 222 + wv); ctx.lineTo(x + 124, base - 218 + wv); ctx.stroke(); ctx.lineCap = 'butt';
+  ball(base - 72, 80); ball(base - 178, 60); ball(base - 260, 44);
+  ctx.fillStyle = '#1c1c22'; for (const [dx, dy, r] of [[-15, -270, 5], [15, -270, 5], [0, -195, 5], [0, -172, 5], [0, -149, 5]]) { ctx.beginPath(); ctx.arc(x + dx, base + dy, r, 0, Math.PI * 2); ctx.fill(); }
+  ctx.strokeStyle = '#1c1c22'; ctx.lineWidth = 3.5; ctx.beginPath(); ctx.arc(x, base - 262, 24, 0.7, Math.PI - 0.7); ctx.stroke();
+  ctx.fillStyle = '#ff8a2b'; ctx.beginPath(); ctx.moveTo(x - 2, base - 264); ctx.lineTo(x + 36, base - 255); ctx.lineTo(x - 2, base - 252); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = XC.red; rrect(x - 44, base - 226, 88, 18, 9); ctx.fill(); ctx.fillRect(x + 14, base - 220, 20, 56);
+  ctx.fillStyle = '#ffffff'; ctx.fillRect(x + 14, base - 190, 20, 6); ctx.fillRect(x + 14, base - 176, 20, 6);
+  drawSantaHat(x - 4, base - 298, 1.15, -0.12);
 }
 
 // ---------- Cabinet ----------
@@ -1816,6 +2385,7 @@ const bulbs = (() => {
 
 const stars = Array.from({ length: 70 }, () => ({ x: Math.random() * W, y: Math.random() * H, s: Math.random() * 2 + 0.5, p: Math.random() * 6 }));
 function drawBackground() {
+  if (XMAS) { drawXmasBackground(); return; }
   const g = ctx.createRadialGradient(CX, H * 0.45, 100, CX, H / 2, W * 0.75);
   g.addColorStop(0, '#0d3346'); g.addColorStop(0.55, '#071d2b'); g.addColorStop(1, '#030b12');
   ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
@@ -1825,6 +2395,7 @@ function drawBackground() {
   ctx.stroke();
 }
 function drawStars() {   // only the ones outside the cabinet show
+  if (XMAS) { drawSnowfall(); return; }
   for (const s of stars) {
     if (s.x > CAB.l - 50 && s.x < CAB.r + 50) continue;
     ctx.globalAlpha = 0.2 + 0.2 * Math.sin(time * 1.5 + s.p);
@@ -1836,15 +2407,17 @@ function drawStars() {   // only the ones outside the cabinet show
 function drawCabinet() {
   cabinetPath(28);
   const g = ctx.createLinearGradient(CAB.l, 0, CAB.r, 0);
-  g.addColorStop(0, C.bezelB); g.addColorStop(0.5, C.bezelA); g.addColorStop(1, C.bezelB);
+  const [ba, bb] = XMAS ? ['#c02330', '#6d0d18'] : [C.bezelA, C.bezelB];
+  g.addColorStop(0, bb); g.addColorStop(0.5, ba); g.addColorStop(1, bb);
   ctx.fillStyle = g; ctx.shadowColor = 'rgba(46,230,214,0.5)'; ctx.shadowBlur = 40; ctx.fill(); ctx.shadowBlur = 0;
   ctx.lineWidth = 4; ctx.strokeStyle = C.gold; ctx.stroke();
   cabinetPath(0);
   const ig = ctx.createRadialGradient(CX, 480, 60, CX, 520, 760);
   ig.addColorStop(0, '#0f3550'); ig.addColorStop(1, '#040d17');
   ctx.fillStyle = ig; ctx.fill();
-  ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(46,230,214,0.6)'; ctx.stroke();
-  ctx.strokeStyle = 'rgba(46,230,214,0.7)'; ctx.lineWidth = 4; ctx.shadowColor = C.teal; ctx.shadowBlur = 12;
+  if (XMAS) { drawXmasInside(); drawXmasCabinetTop(); cabinetPath(0); }
+  ctx.lineWidth = 3; ctx.strokeStyle = XMAS ? 'rgba(205,234,255,0.7)' : 'rgba(46,230,214,0.6)'; ctx.stroke();
+  ctx.strokeStyle = XMAS ? XC.ice : 'rgba(46,230,214,0.7)'; ctx.lineWidth = 4; ctx.shadowColor = XMAS ? '#8fd0ff' : C.teal; ctx.shadowBlur = 12;
   ctx.beginPath();
   for (const wx of [L, R]) {   // the zigzag side walls
     ctx.moveTo(wx, BOARD_TOP + 96);
@@ -1858,10 +2431,19 @@ function drawCabinet() {
   text('PEG DROP', CX, 52, 50, C.gold, 'center', '900', 22);
   ctx.strokeStyle = 'rgba(255,197,61,0.45)'; ctx.lineWidth = 3;
   ctx.beginPath(); ctx.moveTo(L, DROP_Y - 26); ctx.lineTo(R, DROP_Y - 26); ctx.stroke();
+  if (XMAS) { snowCap(CX - 222, 14, 444, 7); drawSantaHat(CX - 204, 38, 0.72, -0.35); }
 }
 
 function drawBulbs() {   // the chasing lights around the cabinet
   const step = Math.floor(time * 7);
+  if (XMAS) {   // fairy lights: every bulb keeps its colour and twinkles; a big pocket lights them all
+    bulbs.forEach(([x, y], i) => {
+      if (y < 90 && Math.abs(x - CX) < 244) return;   // not across the sign
+      const k = Math.max(xmasGlow, 0.5 + 0.5 * Math.sin(time * 3 + i * 2.1)), col = XMAS_LIGHTS[i % XMAS_LIGHTS.length];
+      ctx.globalAlpha = 0.45 + 0.55 * k; glowDot(x, y, 5 + 1.5 * k, col, k > 0.6 ? 16 : 0);
+    });
+    ctx.globalAlpha = 1; return;
+  }
   bulbs.forEach(([x, y], i) => {
     const on = (i + step) % 3 === 0;
     ctx.fillStyle = on ? '#fff2c2' : 'rgba(255,197,61,0.35)';
@@ -1901,6 +2483,7 @@ function drawBanner() {
     const nm = cardName(placing).toUpperCase();
     if (placing.start) msg = `STARTING KIT: ${placing.place === 'peg' ? 'CLICK A PEG FOR A CLONE PEG' : `POINT BETWEEN TWO PEGS FOR A ${nm}`}  (${placing.left} LEFT)`;
     else msg = placing.id === 'guideWall' ? 'WALL: POINT BETWEEN TWO PEGS TO ADD ONE, OR AT A WALL TO REMOVE IT'
+      : wallsOff(placing.id) ? 'WALL PACK: POINT BETWEEN TWO PEGS, OR AT A WALL TO SWAP IT OR TAKE IT OFF'
       : placing.place === 'hole' ? `${nm}: POINT BETWEEN TWO PEGS, OR AT A WALL TO SWAP IT`
       : placing.id.startsWith('removePeg') ? 'CLICK A PEG TO REMOVE IT'
       : placing.place === 'peg' ? `CLICK A PEG FOR YOUR ${nm}` : `CLICK A POCKET FOR YOUR ${nm}`;
@@ -2005,6 +2588,7 @@ function drawPeg(p) {
     ctx.beginPath(); ctx.arc(x, y, p.r, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
     return;
   }
+  if (p.coal) { drawCoalLump(x, y, p.r / 8 * (1 + 0.3 * f)); return; }
   switch (p.type) {
     case 'gold':
       glowDot(x, y, p.r + 3, C.gold, 14 + 10 * (0.6 + 0.4 * Math.sin(time * 5 + x)));
@@ -2029,6 +2613,8 @@ function drawPeg(p) {
       ctx.strokeStyle = 'rgba(176,125,255,0.6)'; ctx.lineWidth = 2;
       ctx.beginPath(); ctx.arc(x, y, p.r + 8 + 3 * Math.sin(time * 8), 0, Math.PI * 2); ctx.stroke();
       break;
+    case 'present': drawPresent(x, y, (p.r / 8) * (1.05 + 0.25 * f), p.opened); break;
+    case 'star': drawTreePeg(x, y, p.r / 8 * 1.1, f); break;
     case 'magnet': {
       glowDot(x, y, p.r + 3, C.green, 14);
       const ph = (time * 0.8) % 1;
@@ -2055,6 +2641,7 @@ function drawPeg(p) {
       const rc = rowCol(m);
       if (rc && f === 0) { glowDot(x, y, p.r + 1, rc, m >= 8 ? 20 : 12); break; }
       if (f > 0) { ctx.shadowColor = rc || '#ffffff'; ctx.shadowBlur = 22 * f; }
+      if (XMAS && f === 0) { drawXmasPeg(p); break; }
       ctx.fillStyle = f > 0 ? `rgb(${207 + 48 * f},${228 + 27 * f},${242 + 13 * f})` : '#cfe4f2';   // flashes white, never gold
       ctx.beginPath(); ctx.arc(x, y, p.r + f * 2.5, 0, Math.PI * 2); ctx.fill();
       ctx.shadowBlur = 0;
@@ -2065,6 +2652,7 @@ function drawStick(s, alpha = 1) {
   const col = stickColor(s.kind);
   const spent = s.kind === 'clone' && s.used;
   ctx.globalAlpha = alpha * (spent ? 0.35 : 1);
+  if (XMAS) { drawCandyWall(s, col, spent); ctx.globalAlpha = 1; return; }
   ctx.lineCap = 'round';
   ctx.shadowColor = col; ctx.shadowBlur = (s.kind !== 'guide' && !spent ? 16 : 8) + 14 * (s.flash || 0);
   ctx.strokeStyle = col; ctx.lineWidth = SR * 2 + (s.kind === 'bouncy' ? 4 : 2);
@@ -2089,7 +2677,7 @@ function drawTeeth() {
     ctx.beginPath(); ctx.moveTo(t.wx, t.y0); ctx.lineTo(t.ax, t.y); ctx.lineTo(t.wx, t.y1); ctx.closePath();
     ctx.fillStyle = 'rgba(10,30,44,0.95)'; ctx.fill();
     ctx.beginPath(); ctx.moveTo(t.wx, t.y0); ctx.lineTo(t.ax, t.y); ctx.lineTo(t.wx, t.y1);   // the wall's edge
-    ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(46,230,214,0.8)'; ctx.stroke();
+    ctx.lineWidth = 4; ctx.strokeStyle = XMAS ? XC.ice : 'rgba(46,230,214,0.8)'; ctx.stroke();
     // the light: on the panel beside the tooth, pointing in
     const on = play && t.lit, bx = t.wx + t.side * 36, tip = t.wx + t.side * 12;
     ctx.beginPath(); ctx.moveTo(bx, t.y - 17); ctx.lineTo(tip, t.y); ctx.lineTo(bx, t.y + 17); ctx.closePath();
@@ -2109,6 +2697,10 @@ function drawBoard() {
   drawSlots();
   drawTeeth();
   for (const p of pegs) if (!p.wall) drawPeg(p);
+  if (XMAS) {   // snow on the pocket dividers
+    ctx.fillStyle = XC.snow;
+    for (let i = 1; i < NSLOT; i++) { const x = L + i * SLOT_W; ctx.beginPath(); ctx.moveTo(x - 11, DIV_TOP + 1); ctx.quadraticCurveTo(x - 9, DIV_TOP - 13, x, DIV_TOP - 13); ctx.quadraticCurveTo(x + 9, DIV_TOP - 13, x + 11, DIV_TOP + 1); ctx.quadraticCurveTo(x + 5, DIV_TOP + 7, x, DIV_TOP + 2); ctx.quadraticCurveTo(x - 5, DIV_TOP + 8, x - 11, DIV_TOP + 1); ctx.fill(); }
+  }
   for (const s of sticks) drawStick(s, state === 'place' && hoverTarget && hoverTarget.stick === s ? 0.2 : 1);
   for (const r of ripples) {
     ctx.globalAlpha = 1 - r.t / 0.5;
@@ -2130,6 +2722,10 @@ function lite(hex, k) {   // mix a color toward white by k (0..1)
 // A polished steel ball (user's reference: a chrome pinball). No glow: the shine is drawn inside the ball.
 // Special chips get the same polish, tinted with their color.
 function drawChip(x, y, color, label, alpha = 1, rot = 0, r = BR, golden = false) {
+  if (XMAS) {   // a tree ornament; it turns as it rolls, but hangs still in the dropper and on the cards
+    const c = xmasBall(color, r), sz = c.width / 3;
+    ctx.save(); ctx.globalAlpha = alpha; ctx.translate(x, y); if (rot !== time) ctx.rotate(rot); ctx.drawImage(c, -sz / 2, -sz / 2, sz, sz); ctx.restore();
+  } else {
   ctx.save();
   ctx.globalAlpha = alpha;
   ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.clip();
@@ -2151,6 +2747,8 @@ function drawChip(x, y, color, label, alpha = 1, rot = 0, r = BR, golden = false
   ctx.globalAlpha = alpha;
   ctx.strokeStyle = shade(color, 0.3); ctx.lineWidth = 1.5;
   ctx.beginPath(); ctx.arc(x, y, r - 0.75, 0, Math.PI * 2); ctx.stroke();
+  }
+  ctx.globalAlpha = alpha;
   if (label) {   // white with a dark outline, readable over the dark band
     let size = r * 0.9; ctx.font = `900 ${size}px ${FONT}`;
     while (size > 10 && ctx.measureText(label).width > r * 1.7) { size -= 2; ctx.font = `900 ${size}px ${FONT}`; }
@@ -2170,10 +2768,14 @@ function kindColor(kind, i) { return kind === 'golden' ? C.gold : kind === 'char
 function kindLabel(kind) { return kind === 'golden' ? '★' : kind === 'charging' ? '1.0' : ''; }
 
 function drawChips() {
+  if (XMAS) drawChipSnow();
   for (const c of chips) {
-    drawChip(c.x, c.y, c.color, chipLabel(c), Math.max(0, Math.min(1, c.fade)), c.rot || 0, BR, c.golden);
+    if (c.coal) { glowDot(c.x, c.y, BR + 1.5, '#8fd14a', 12); }
+    drawChip(c.x, c.y, c.coal ? '#30333f' : c.color, chipLabel(c), Math.max(0, Math.min(1, c.fade)), c.rot || 0, BR, c.golden);
+    if (c.star) { ctx.fillStyle = '#fff3a8'; ctx.strokeStyle = '#06121f'; ctx.lineWidth = 1.5; starPath(c.x + 12, c.y - 13, 8, 3.6); ctx.fill(); ctx.stroke(); }   // touched a Star Peg
   }
   if (state === 'play' || state === 'place') drawDropper();
+  drawSleigh();
 }
 // The dropper: a glass tube that slides along the rail at the top of the board
 function drawDropper() {
@@ -2193,17 +2795,19 @@ function drawDropper() {
   // carriage on the rail
   rrect(x - hw - 8, top - 10, (hw + 8) * 2, 14, 7);
   ctx.fillStyle = ready ? C.gold : 'rgba(255,197,61,0.4)'; ctx.fill();
+  if (XMAS) { ctx.globalAlpha = ready ? 1 : 0.5; candyStroke(5, XC.red, 9); ctx.globalAlpha = 1; }
   // glass tube
   rrect(x - hw, top, hw * 2, bot - top, 10);
   ctx.fillStyle = 'rgba(160,235,255,0.08)'; ctx.fill();
   ctx.lineWidth = 3; ctx.strokeStyle = ready ? 'rgba(190,245,255,0.75)' : 'rgba(190,245,255,0.3)'; ctx.stroke();
+  if (XMAS) { ctx.globalAlpha = ready ? 0.95 : 0.4; candyStroke(4, XC.red, 9); ctx.globalAlpha = 1; }
   ctx.fillStyle = 'rgba(255,255,255,0.22)'; ctx.fillRect(x - hw + 5, top + 6, 4, bot - top - 12);
   // mouth
   ctx.strokeStyle = ready ? C.teal : 'rgba(46,230,214,0.35)'; ctx.lineWidth = 4;
   ctx.beginPath(); ctx.moveTo(x - hw - 4, bot); ctx.lineTo(x + hw + 4, bot); ctx.stroke();
 }
 
-const PEG_TYPE_FOR = { startPegs: 'pink', goldRush: 'gold', bouncyPegs: 'bouncy', magnet: 'magnet', midasPeg: 'midas', midasTrio: 'midas', clonePeg: 'pink', clonePegs3: 'pink', goldPeg: 'gold', ringPeg: 'ring' };
+const PEG_TYPE_FOR = { presentPeg: 'present', starPeg: 'star', startPegs: 'pink', goldRush: 'gold', bouncyPegs: 'bouncy', magnet: 'magnet', midasPeg: 'midas', midasTrio: 'midas', clonePeg: 'pink', clonePegs3: 'pink', goldPeg: 'gold', ringPeg: 'ring' };
 function drawPlacement() {
   if (state !== 'place' || !placing) return;
   const pulse = 0.5 + 0.5 * Math.sin(time * 5);
@@ -2214,7 +2818,7 @@ function drawPlacement() {
   }
   const t = hoverTarget;
   if (!t) return;
-  if (placing.id === 'guideWall' && t.stick) {
+  if (takesOff(placing.id, t)) {
     ctx.strokeStyle = '#ff6b7f'; ctx.lineWidth = 5;
     ctx.beginPath(); ctx.moveTo(t.x - 14, t.y - 14); ctx.lineTo(t.x + 14, t.y + 14); ctx.moveTo(t.x + 14, t.y - 14); ctx.lineTo(t.x - 14, t.y + 14); ctx.stroke();
     text('REMOVE', t.x, t.y - 40, 22, '#ff6b7f', 'center', '900', 10);
@@ -2266,8 +2870,9 @@ function drawFx() {
     const top = banner.pick ? -126 : -80;
     rrect(-330, top, 660, 80 - top, 30); ctx.fillStyle = 'rgba(4,13,23,0.85)'; ctx.fill();
     ctx.lineWidth = 4; ctx.strokeStyle = banner.color; ctx.stroke();
+    if (XMAS) { candyStroke(8, banner.color, 18); snowCap(-300, top - 2, 600, 12); }
     if (banner.pick) fitText(`${banner.won ? 'YOU WON' : 'YOU PICKED'}: ${banner.pick.toUpperCase()}`, 0, -90, 32, 610, C.pink, 'center', '900', 12);
-    text(banner.text, 0, -18, 64, banner.color, 'center', '900', 24);
+    fitText(banner.text, 0, -18, 64, XMAS ? 570 : 2000, banner.color, 'center', '900', 24);
     fitText(banner.sub, 0, 44, 32, 620, '#ffffff', 'center', '700');
     ctx.restore(); ctx.globalAlpha = 1;
   }
@@ -2280,9 +2885,11 @@ function drawLeft() {
   ctx.strokeStyle = 'rgba(180,240,255,0.25)'; ctx.lineWidth = 26; ctx.lineCap = 'round';
   ctx.beginPath(); ctx.moveTo(TX, TUBE_T + 10); ctx.quadraticCurveTo(TX, 40, CAB.l - 30, 40); ctx.stroke();
   ctx.lineCap = 'butt';
+  if (XMAS) candyStroke(24, XC.red, 22);   // the pipe is the hook of a candy cane
   rrect(TX - 38, TUBE_T, 76, TUBE_B - TUBE_T, 38);
   ctx.fillStyle = 'rgba(120,220,255,0.07)'; ctx.fill();
   ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(180,240,255,0.45)'; ctx.stroke();
+  if (XMAS) candyStroke(6, XC.red, 16);
   // the chip stack: the next chip at the top of the tube, specials at the bottom
   const list = state === 'play' ? stack : Array(chipsPerLevel).fill('normal').concat(specials);   // between levels: the stack you'll get
   const shown = list.slice(0, TUBE_SHOW), n = list.length;
@@ -2329,6 +2936,9 @@ function keyRows() {
   if (hasW('bouncy')) rows.push(['w:bouncy', 'flings, 5x points']);
   if (has('magnet')) rows.push(['magnet', 'pulls chips']);
   if (has('midas')) rows.push(['midas', '$1,000, x10 the chip']);
+  if (has('present')) rows.push(['present', 'a gift each round']);
+  if (has('star')) rows.push(['star', 'x2 in the pocket']);
+  if (playPegs.some(p => p.coal)) rows.push(['coal', 'pocket taken away']);
   if (hasW('guide')) rows.push(['w:guide', 'guides chips']);
   return rows;
 }
@@ -2342,17 +2952,17 @@ function drawKey(rows, rh = 30) {
   rows.forEach(([k, label], i) => {
     const y = 1052 - h + 64 + i * rh;
     if (k.startsWith('w:')) drawStick(demoStick(70, y, -0.5, k.slice(2), 20));
-    else drawPeg({ x: 70, y, r: PR, type: k, base: k, flash: 0, used: false });
+    else drawPeg({ x: 70, y, r: k === 'present' || k === 'star' ? 6 : PR, type: k, base: k, flash: 0, used: false, coal: k === 'coal' });
     text(label, 105, y, rh < 28 ? 19 : 21, 'rgba(255,255,255,0.85)', 'left', '600');
   });
 }
 
 function drawRight() {
   const x = 1640, w = 250;
-  const lv = state === 'title' ? 1 : level;
-  const showGoal = state === 'play' ? goal : state === 'title' ? goalFor(lv) : goalNow(lv);
-  box(x, 100, w, 190, `${lvlName(lv)} GOAL`, C.gold);
-  fitText(money(showGoal), x + w / 2, 170, 52, w - 30, '#ffffff', 'center', '900', 14);
+  const lv = state === 'title' || state === 'hello' ? 1 : level;
+  const showGoal = state === 'play' ? goal : state === 'title' || state === 'hello' ? goalFor(lv) : goalNow(lv);
+  box(x, 100, w, 190, `${lvlName(lv)} GOAL`, XMAS ? XC.frost : C.gold);
+  fitText(money(showGoal), x + w / 2, 170, 52, w - 30, '#ffffff', 'center', '900')   /* no glow on these numbers (user, 2026-12-23) */;
   const prog = state === 'play' && goal ? Math.min(1, roundScore / goal) : 0;
   rrect(x + 22, 222, w - 44, 26, 13); ctx.fillStyle = 'rgba(255,255,255,0.08)'; ctx.fill();
   if (prog > 0) {
@@ -2363,11 +2973,11 @@ function drawRight() {
   text(hit ? 'REACHED!' : Math.round(prog * 100) + '%', x + w / 2, 268, 20, hit ? C.gold : 'rgba(255,255,255,0.7)', 'center', '800');
 
   box(x, 310, w, 130, 'CASH', C.teal);
-  fitText(money(state === 'play' ? roundScore : 0), x + w / 2, 390, 50, w - 30, '#ffffff', 'center', '900', 14);
+  fitText(money(state === 'play' ? roundScore : 0), x + w / 2, 390, 50, w - 30, '#ffffff', 'center', '900');
 
   box(x, 460, w, 150, 'ROUND MULTIPLIER', C.gold);
   const rm = state === 'play' ? roundMult : lvlOf(lv) * multBonus;
-  fitText(times(rm), x + w / 2, 532, 58, w - 30, rm > 1 ? C.gold : '#ffffff', 'center', '900', rm > 1 ? 20 : 0);
+  fitText(times(rm), x + w / 2, 532, 58, w - 30, rm > 1 ? C.gold : '#ffffff', 'center', '900');
   const live = liveChips(), cm = live.length ? Math.max(...live.map(c => Math.round(c.mult * goldX(c) * c.charge * 10) / 10)) : 1;
   fitText(litMult > 1 && state === 'play' ? `chip ${times(cm)}  ·  pockets ${times(litMult)}` : `chip ${times(cm)}`, x + w / 2, 584, 20, w - 24, cm > 1 || (litMult > 1 && state === 'play') ? C.gold : 'rgba(255,255,255,0.55)', 'center', '700');
 
@@ -2392,7 +3002,7 @@ function drawRight() {
   }
   button('board', 'LEADERBOARD  (L)', x, 994, w - 62, 50, C.pink, state === 'play' || state === 'place', 22);
   button('settings', '⚙', x + w - 54, 994, 54, 50, '#9fb3c8', state === 'play' || state === 'place', 30);   // Settings (user, 2026-12-17)   // only clickable on the board itself, not under another screen   // replaced the "F free play" hint (user, 2026-12-12)
-  if (!LITE) fitText(`F11 full screen · S sound${muted ? ' (off)' : ''} · O settings · C cards`, x + w / 2, 1062, 16, w + 10, 'rgba(255,255,255,0.45)', 'center', '600');
+  if (!LITE) fitText(`F11 full screen · S sound${muted ? ' (off)' : ''} · O settings · C cards`, x + w / 2, 1062, 16, w + 10, XMAS ? 'rgba(14,42,80,0.95)' : 'rgba(255,255,255,0.45)', 'center', '600');
 }
 
 // ---------- Upgrade cards ----------
@@ -2424,6 +3034,8 @@ function drawIcon(u, x, y) {
     const n = id === 'extraChip' ? 1 : id === 'chips5' ? 5 : +id.slice(-1), st = n > 3 ? 13 : 22;
     for (let k = 0; k < n; k++) drawChip(x - 14 + k * 4, y + 22 + (n > 3 ? 18 : 0) - k * st, CHIP_COLORS[k % CHIP_COLORS.length], '', 1, k, 22);
     text('+' + n, x + 46, y - 20, 38, C.gold, 'center', '900', 12);
+  } else if (id === 'santaSleigh') {
+    drawSleighBody(x - 2, y + 22, 1.12);
   } else if (id === 'goldenChip') {
     drawChip(x, y, C.gold, '★', 1, time, 34, true);
   } else if (id === 'chargingChip') {
@@ -2437,7 +3049,7 @@ function drawIcon(u, x, y) {
     const n = id === 'removePeg' ? 1 : 3;
     for (let k = 0; k < n; k++) {
       const px = x + (k - (n - 1) / 2) * 34, py = y + (k % 2 ? -10 : 8);
-      ctx.fillStyle = '#cfe4f2'; ctx.beginPath(); ctx.arc(px, py, 10, 0, Math.PI * 2); ctx.fill();
+      if (XMAS) drawXmasPeg({ x: px, y: py, r: 11, row: k }); else { ctx.fillStyle = '#cfe4f2'; ctx.beginPath(); ctx.arc(px, py, 10, 0, Math.PI * 2); ctx.fill(); }
       ctx.strokeStyle = '#ff6b7f'; ctx.lineWidth = 4;
       ctx.beginPath(); ctx.moveTo(px - 13, py - 13); ctx.lineTo(px + 13, py + 13); ctx.moveTo(px + 13, py - 13); ctx.lineTo(px - 13, py + 13); ctx.stroke();
     }
@@ -2453,6 +3065,11 @@ function drawIcon(u, x, y) {
       ctx.beginPath(); ctx.moveTo(rx - 11, y - 11); ctx.lineTo(rx + 11, y + 11); ctx.moveTo(rx + 11, y - 11); ctx.lineTo(rx - 11, y + 11); ctx.stroke();
     } else for (let k = 0; k < n; k++) drawStick(demoStick(x + (k - (n - 1) / 2) * 22, y, -0.9, kind, n > 1 ? 16 : 24));
     if (kind === 'clone') { drawChip(x - 22, y + 10, C.teal, '', 0.9, 0, 8); drawChip(x + 22, y - 10, C.teal, '', 0.9, 0, 8); }
+  } else if (id === 'lumpCoal') {
+    drawGrinch(x, y + 6, 0.98); drawCoalLump(x + 50, y + 46, 1.5);
+  } else if (id === 'pocketPresent') {
+    drawPresent(x, y - 14, 1.9);
+    fitText(state === 'cards' || state === 'news' ? '+$' : '+' + shortMoney(pocketAmt(u)), x, y + 44, 30, 116, '#ffffff', 'center', '900', 10);
   } else if (u.place === 'slot') {
     rrect(x - 52, y - 34, 104, 76, 12);
     const warpy = id === 'warpPocket' || id === 'warpPockets3';
@@ -2482,6 +3099,10 @@ function drawIcon(u, x, y) {
     fitText('+250', x, y + 2, 22, 60, '#06121f', 'center', '900');
   } else if (id === 'goldRush') {
     [[-34, 14], [0, -16], [34, 14]].forEach(([dx, dy]) => drawPeg({ x: x + dx, y: y + dy, r: 11, type: 'gold', base: 'x', flash: 0 }));
+  } else if (XMAS && id === 'bonanza') {
+    drawStocking(x - 14, y, 1.45); text('$', x + 34, y - 20, 44, C.gold, 'center', '900', 14);
+  } else if (XMAS && id === 'megaBonanza') {
+    drawSack(x, y + 4, 1.35);
   } else if (id === 'bonanza' || id === 'megaBonanza') {
     for (let k = 0; k < 5; k++) { rrect(x - 62 + k * 25, y + 4, 22, 34, 5); ctx.fillStyle = slotColor([1000, 10000, 100000, 10000, 1000][k]); ctx.fill(); }
     text(id === 'megaBonanza' ? '$$' : '$', x, y - 22, 48, C.gold, 'center', '900', 16);   // user, 2026-12-12: one $ for Bonanza, two for Mega, no +
@@ -2490,9 +3111,235 @@ function drawIcon(u, x, y) {
   }
   ctx.restore();
 }
+// ---------- The Grinch and his coal, at Christmas (user, 2026-12-23) ----------
+// Lump of Coal hides in some of the presents. Opened, it can't be given back: next round he turns a plain peg to coal (COAL_PEGS).
+// A chip that touches one goes black, and the pocket it lands in is taken away instead of paid (see land()).
+const COAL_PEGS = 1;   // was 3 (user, 2026-12-23: too harsh)
+const COAL = { id: 'lumpCoal', r: 0, name: 'Lump of Coal', desc: 'A peg turns to coal. Chips that hit it go black and lose their pocket\'s money.' };
+let coalNext = false, coalOn = false, coalAt = {}, grin = null;   // coalAt: the one round he shows up in, per level; coalNext: for the coming round; coalOn: this round; grin: he pops up to laugh
+// One random round in each level (user, 2026-12-23: not every round): he pops up beside the presents and one hides his coal
+function hideCoal() {
+  const lv = lvlOf(level);
+  if (!coalAt[lv]) coalAt[lv] = lv === 1 ? 2 + ((Math.random() * 3) | 0) : 1 + ((Math.random() * 4) | 0);   // no presents come before round 1 of level 1
+  if (rndOf(level) !== coalAt[lv]) return;
+  offers[(Math.random() * offers.length) | 0] = COAL; sfx.grinch(5);
+}
+function takeCoal() {
+  coalNext = true; lastPick = COAL.name; headNote = '';
+  if (nextRound()) return;
+  banner = { text: 'THE GRINCH IS HERE!', sub: `Dodge the coal peg: a black chip loses its pocket's money`, t: -0.6, color: '#8fd14a' };
+  grin = { x: CX, y: 300, t: -0.9, k: 1.1, amt: 0 }; sfx.grinch(7);
+}
+function layCoal() {   // from startLevel
+  for (const p of pegs) p.coal = false;
+  coalOn = coalNext; coalNext = false; if (!coalOn) return;
+  const pool = playPegs.filter(p => p.type === 'normal' && !p.removed && p.row >= 2 && p.row <= 10); shuffle(pool);
+  for (const p of pool.slice(0, COAL_PEGS)) { p.coal = true; p.flash = 1; }
+}
+function hitCoal(p, b) {
+  if (b.coal) return;
+  b.coal = true; burst(p.x, p.y, '#2a2d36', 26, 360); burst(p.x, p.y, '#8fd14a', 8, 260);
+  popups.push({ x: Math.max(L + 90, Math.min(R - 90, p.x)), y: p.y - 30, text: 'COAL!', color: '#8fd14a', size: 34, t: 0 }); sfx.coal();
+}
+function landCoal(b, s, cx, pts) {   // the round never goes below $0, and neither does the run total
+  roundScore = Math.max(0, roundScore - pts); total = Math.max(0, total - pts);
+  burst(cx, FLOOR - 40, '#2a2d36', 36, 420); lightPocket(s);
+  if (!pts) { sfx.bust(); return; }
+  grin = { x: Math.max(L + 90, Math.min(R - 90, cx)), y: DIV_TOP - 70, t: 0, k: 0.72, amt: pts }; sfx.grinch(3);
+}
+function drawGrin() {
+  if (!grin || state !== 'play') return;
+  if (grin.t > 1.5) { grin = null; return; }
+  const a = grin.t < 0 ? 1 : Math.min(1, (1.5 - grin.t) * 3);
+  ctx.save(); ctx.globalAlpha = a; drawGrinch(grin.x, grin.y, grin.k);
+  if (grin.amt) fitText('-' + money(grin.amt), grin.x, grin.y - 74, 40, 300, '#ff6b7f', 'center', '900', 14);
+  ctx.restore();
+}
+// my own grumpy green face: shaggy, heavy brows, a very wide grin, and a Santa hat. Always laughing.
+function drawGrinch(x, y, k = 1) {
+  const j = Math.abs(Math.sin(time * 11)), f = '#79b83a', d = '#4f8424', l = '#a5d964';
+  ctx.save(); ctx.translate(x, y - 4 * j * k); ctx.rotate(Math.sin(time * 5.5) * 0.05); ctx.scale(k, k);
+  ctx.fillStyle = d; ctx.beginPath();   // shaggy fur round the face
+  for (let i = 0; i <= 44; i++) { const a = i / 44 * Math.PI * 2, q = i % 2 ? 1 : 1.17; ctx.lineTo(Math.cos(a) * 50 * q, Math.sin(a) * 47 * q + 4); }
+  ctx.fill();
+  const g = ctx.createRadialGradient(-12, -14, 6, 0, 4, 56); g.addColorStop(0, l); g.addColorStop(0.6, f); g.addColorStop(1, d);
+  ctx.fillStyle = g; ctx.beginPath(); ctx.ellipse(0, 4, 48, 45, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = l; for (const s of [-1, 1]) { ctx.beginPath(); ctx.ellipse(s * 30, 14, 14, 11, s * 0.3, 0, Math.PI * 2); ctx.fill(); }
+  for (const s of [-1, 1]) {   // yellow eyes, red pupils, brows pulled down to the nose
+    ctx.fillStyle = '#ffe75a'; ctx.beginPath(); ctx.ellipse(s * 17, -11, 12, 9.5, s * 0.25, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#b3121f'; ctx.beginPath(); ctx.arc(s * 14, -9, 4, 0, Math.PI * 2); ctx.fill(); ctx.fillStyle = '#1a0a08'; ctx.beginPath(); ctx.arc(s * 14, -9, 2, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#35600f'; ctx.beginPath(); ctx.moveTo(s * 4, -10); ctx.quadraticCurveTo(s * 18, -26, s * 38, -27); ctx.lineTo(s * 32, -19); ctx.quadraticCurveTo(s * 16, -19, s * 5, -4); ctx.closePath(); ctx.fill();
+  }
+  ctx.fillStyle = d; ctx.beginPath(); ctx.ellipse(0, 3, 6, 4, 0, 0, Math.PI * 2); ctx.fill();
+  const o = 10 + 9 * j;   // the laugh
+  ctx.beginPath(); ctx.moveTo(-34, 10); ctx.quadraticCurveTo(0, 20, 34, 10); ctx.quadraticCurveTo(26, 22 + o * 1.35, 0, 23 + o); ctx.quadraticCurveTo(-26, 22 + o * 1.35, -34, 10); ctx.closePath();
+  ctx.fillStyle = '#3a0a10'; ctx.fill(); ctx.save(); ctx.clip();
+  ctx.fillStyle = '#d8455a'; ctx.beginPath(); ctx.ellipse(0, 24 + o, 15, 8, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#fff7cf'; for (let i = -4; i <= 4; i++) { const ty = 15 - Math.abs(i) * 0.9; ctx.beginPath(); ctx.moveTo(i * 7 - 3.5, ty - 6); ctx.lineTo(i * 7 + 3.5, ty - 6); ctx.lineTo(i * 7 + 2.4, ty + 5); ctx.lineTo(i * 7 - 2.4, ty + 5); ctx.closePath(); ctx.fill(); }
+  ctx.restore(); ctx.lineWidth = 2.4; ctx.strokeStyle = '#35600f'; ctx.stroke();
+  drawSantaHat(2, -34, 1.05, -0.12); ctx.restore();
+}
+function drawCoalLump(x, y, k = 1) {
+  ctx.save(); ctx.translate(x, y); ctx.scale(k, k);
+  ctx.shadowColor = '#8fd14a'; ctx.shadowBlur = 12 + 5 * Math.sin(time * 5 + x);
+  ctx.beginPath(); for (const [a, b] of [[-11, -3], [-6, -10], [3, -11], [10, -6], [12, 3], [6, 10], [-3, 11], [-10, 6]]) ctx.lineTo(a, b); ctx.closePath(); ctx.fillStyle = '#15161c'; ctx.fill(); ctx.shadowBlur = 0;
+  ctx.lineWidth = 1.6; ctx.strokeStyle = '#8fd14a'; ctx.stroke();
+  ctx.fillStyle = '#3c404d'; ctx.beginPath(); ctx.moveTo(-6, -10); ctx.lineTo(3, -11); ctx.lineTo(0, -3); ctx.lineTo(-11, -3); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#282b35'; ctx.beginPath(); ctx.moveTo(3, -11); ctx.lineTo(10, -6); ctx.lineTo(6, 3); ctx.lineTo(0, -3); ctx.closePath(); ctx.fill(); ctx.restore();
+}
+// ---------- The welcome banner (user, 2026-12-23): what's on and until when, once a day while Christmas lasts ----------
+const helloDay = () => { const d = new Date(); return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`; };
+function closeHello() { localStorage.setItem('pegdrop.xmasHello', helloDay()); state = 'title'; }
+function xmasLeft() {   // until midnight at the end of December 26, by the player's own clock
+  const now = new Date(), m = Math.max(0, Math.ceil((new Date(now.getFullYear(), 11, 27) - now) / 60000)), d = Math.floor(m / 1440), h = Math.floor(m / 60) % 24, s = (n, w) => `${n} ${w}${n === 1 ? '' : 'S'}`;
+  return d ? `${s(d, 'DAY')} ${s(h, 'HOUR')}` : h ? `${s(h, 'HOUR')} ${s(m % 60, 'MINUTE')}` : s(m, 'MINUTE');
+}
+function drawHello() {
+  overlay();
+  const inn = easeBack(time / 0.6), day = xmasDay() ? new Date().getDate() : 24, w = 1240, h = 800, x = -w / 2, y = -h / 2;
+  drawLitTree(180, 1000, 560); drawLitTree(1740, 1000, 560);
+  ctx.save(); ctx.translate(CX, 560); ctx.scale(Math.max(0.01, inn), Math.max(0.01, inn));
+  rrect(x, y, w, h, 34); const g = ctx.createLinearGradient(0, y, 0, y + h); g.addColorStop(0, '#8c1522'); g.addColorStop(0.55, '#4a0d1c'); g.addColorStop(1, '#0c3b2a'); ctx.fillStyle = g; ctx.fill();
+  candyStroke(12, '#1f9d55', 26); snowCap(x + 36, y - 3, w - 72, 18); drawHolly(x + 44, y + 50, 1.7); drawHolly(x + w - 44, y + 50, 1.7, -1); drawBow(0, y + 4, 1.25);
+  fitText(day === 24 ? 'CHRISTMAS IS ALMOST HERE!' : day === 25 ? 'MERRY CHRISTMAS!' : 'LAST DAY OF CHRISTMAS!', 0, y + 122, 82, w - 170, '#ffffff', 'center', '900', 24);
+  text('Peg Drop is dressed up for the holiday', 0, y + 188, 32, '#ffe9a0', 'center', '700');
+  rrect(-430, y + 222, 860, 104, 24); ctx.fillStyle = 'rgba(4,13,23,0.6)'; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = XC.frost; ctx.stroke();
+  text('DECEMBER 24 TO DECEMBER 26', 0, y + 256, 38, XC.frost, 'center', '900'); text(`ENDS IN ${xmasLeft()}`, 0, y + 299, 25, '#ffffff', 'center', '800');
+  const rows = [[(a, b) => drawPresent(a, b, 1.9), 'Pick one of three presents after each round'], [(a, b) => drawTreePeg(a, b + 4, 1.9, 0), 'Four Christmas cards to win'],
+    [(a, b) => drawGemIcon(a, b, 24), giftReady() ? 'A gift of 25 gems is waiting on the title screen' : 'You have opened your gift of 25 gems'], [(a, b) => drawGrinch(a, b + 4, 0.52), 'Watch out for the Grinch and his lumps of coal!']];
+  rows.forEach(([icon, line], i) => { const ry = y + 382 + i * 70; icon(-440, ry); text(line, -385, ry, 32, i === 3 ? '#b9e87c' : '#ffffff', 'left', '700'); });
+  ctx.restore();
+  if (time > 0.5) button('helloGo', LITE ? "LET'S PLAY!" : "LET'S PLAY!  (press Space)", CX - 230, 862, 460, 74, C.gold, true, 32);
+}
+
+// ---------- Three presents instead of three cards, at Christmas (user, 2026-12-23) ----------
+// The cards from pickOffers() are wrapped: pick one blind (or spin the Perk Wheel, before any is opened). It shakes,
+// bursts open and shows its card. A reroll becomes OPEN ANOTHER: that card is given up for one of the presents left.
+const GIFT_SHAKE = 0.75, GIFT_SHOWN = 1.35;   // seconds: the box bursts, the card can be taken
+let pres = { open: -1, at: 0, gone: [], popped: false };
+function newPresents() { pres = { open: -1, at: 0, gone: [], popped: false }; upgradeAt = time; }
+const giftShown = () => XMAS && state === 'upgrade' && pres.open >= 0 && time - pres.at >= GIFT_SHOWN;
+const giftSpin = () => pres.open < 0 && !pres.gone.length;   // the wheel is only offered before a present is opened
+function pickPresent(i) {
+  if (time - upgradeAt < CARD_LOCK || pres.open >= 0 || pres.gone.includes(i) || !offers[i]) return;
+  pres.open = i; pres.at = time; pres.popped = false; (sfx.giftShake || sfx.card)();
+}
+function takePresent() { if (!giftShown()) return; if (offers[pres.open] === COAL) { sfx.card(); takeCoal(); } else takeUpgrade(offers[pres.open]); }
+function openAnother() {
+  if (!giftShown() || rerolls <= 0 || offers[pres.open] === COAL) return;   // coal can't be given back
+  rerolls--; pres.gone.push(pres.open); pres.open = -1; sfx.card();
+  if (pres.gone.length >= offers.length) {   // all three opened (Extra Reroll): three new ones
+    const old = offers.map(u => u.id);
+    offers = weightedPick(UPGRADES.filter(u => offerable(u) && !old.includes(u.id)), 3); newPresents();
+  }
+}
+function giftStep() {
+  if (pres.open < 0 || pres.popped || time - pres.at < GIFT_SHAKE) return;
+  pres.popped = true; if (offers[pres.open] === COAL) { sfx.grinch(8); return; } sfx.present(); if (offers[pres.open].r >= 3) sfx.big();
+}
+const easeBack = u => { u = Math.max(0, Math.min(1, u)); return 1 + 2.7 * Math.pow(u - 1, 3) + 1.7 * Math.pow(u - 1, 2); };
+// one big present; every one looks the same. lift: 0 closed, 1 the lid has flown off
+function drawBigPresent(x, y, k, rot = 0, lift = 0) {
+  ctx.save(); ctx.translate(x, y); ctx.rotate(rot); ctx.scale(k, k);
+  const g = ctx.createLinearGradient(-100, 0, 100, 0); g.addColorStop(0, '#d3202f'); g.addColorStop(0.5, '#c01a29'); g.addColorStop(1, '#7d0f1a');
+  rrect(-100, -40, 200, 150, 10); ctx.fillStyle = g; ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,0.16)'; for (const [dx, dy, r] of [[-68, -8, 7], [-40, 40, 9], [-74, 80, 6], [46, 4, 8], [76, 48, 6], [44, 88, 9]]) { starPath(dx, dy, r, r * 0.42); ctx.fill(); }
+  const rb = ctx.createLinearGradient(-16, 0, 16, 0); rb.addColorStop(0, '#f6c95a'); rb.addColorStop(0.5, '#fff0b8'); rb.addColorStop(1, '#d99a24');
+  ctx.fillStyle = rb; ctx.fillRect(-16, -40, 32, 150);
+  if (lift > 0) { ctx.fillStyle = 'rgba(20,4,8,0.75)'; ctx.fillRect(-94, -40, 188, 14); }
+  ctx.save(); ctx.translate(lift * 120, -lift * 150); ctx.rotate(lift * 1.1); ctx.globalAlpha *= 1 - lift;
+  rrect(-112, -72, 224, 42, 9); ctx.fillStyle = '#e8394a'; ctx.fill(); ctx.fillStyle = 'rgba(0,0,0,0.18)'; ctx.fillRect(-100, -31, 200, 7);
+  ctx.fillStyle = rb; ctx.fillRect(-16, -72, 32, 42);
+  ctx.lineWidth = 12; ctx.strokeStyle = '#ffd76a';
+  for (const f of [-1, 1]) { ctx.beginPath(); ctx.ellipse(f * 30, -92, 30, 17, -f * 0.5, 0, Math.PI * 2); ctx.stroke(); }
+  ctx.fillStyle = '#ffe9a0'; ctx.beginPath(); ctx.arc(0, -78, 13, 0, Math.PI * 2); ctx.fill();
+  snowCap(-108, -72, 78, 7); snowCap(30, -72, 78, 7);
+  ctx.restore(); ctx.restore();
+}
+function drawPresents() {
+  ctx.fillStyle = 'rgba(3,10,18,0.8)'; ctx.fillRect(0, 0, W, H); xmasBackdrop();
+  if (pres.open >= 0 && time - pres.at > GIFT_SHAKE) {
+    ctx.save(); ctx.translate(CX, CARD_Y + CARD_H / 2 + 10);   // rays of light turn behind the card
+    ctx.rotate(time * 0.25); ctx.globalAlpha = Math.min(0.3, time - pres.at - GIFT_SHAKE) * (0.6 + 0.13 * offers[pres.open].r); ctx.fillStyle = (RARITY[offers[pres.open].r] || COAL_RAR).color; ctx.beginPath();
+    for (let i = 0; i < 12; i++) { const a = i * Math.PI / 6; ctx.moveTo(0, 0); ctx.lineTo(Math.cos(a - 0.1) * 400, Math.sin(a - 0.1) * 400); ctx.lineTo(Math.cos(a + 0.1) * 400, Math.sin(a + 0.1) * 400); ctx.closePath(); }
+    ctx.fill(); ctx.restore();
+  }
+  fitText(`${lvlName(level - 1)} CLEARED!`, CX, 124, 66, W - 200, XMAS ? XC.frost : C.gold, 'center', '900', 28);
+  fitText(`${money(lastScore)} against ${money(lastGoal)}  ·  +${gemsEarned} gems (◆ ${gems})  ·  Next: level ${lvlOf(level)} round ${rndOf(level)}, goal ${money(goalFor(level))}, points x${lvlOf(level)}`, CX, 186, 26, W - 120, '#ffffff', 'center', '600');
+  const mid = CARD_Y + CARD_H / 2 + 10, px = i => cardX(i) + CARD_W / 2, open = pres.open, t = time - pres.at, locked = time - upgradeAt < CARD_LOCK;
+  if (open < 0) {
+    const grinch = offers.some((u, i) => u === COAL && !pres.gone.includes(i));
+    fitText(grinch ? 'HA HA! ONE OF THESE HIDES MY COAL!' : pres.gone.length ? 'PICK ANOTHER PRESENT!' : 'PICK A PRESENT!', CX, 250, 46 + 2 * Math.sin(time * 4), 900, grinch ? '#b9e87c' : '#ffffff', 'center', '900', 20);
+    if (grinch) { const up = easeBack((time - upgradeAt - 0.4) / 0.5); if (up > 0) { drawGrinch(1545, 300 + 60 * (1 - up), 1.35 * up); } }
+    offers.forEach((u, i) => {
+      if (pres.gone.includes(i)) { ctx.globalAlpha = 0.45; drawBigPresent(px(i), mid, 1, 0, 1); ctx.globalAlpha = 1; text('ALREADY OPENED', px(i), mid + 150, 20, 'rgba(255,255,255,0.5)', 'center', '800'); return; }
+      const hov = hoverCard === i, inn = easeBack((time - upgradeAt - i * 0.15) / 0.5); if (inn <= 0) return;
+      const hop = Math.max(0, Math.sin(time * 2.2 - i * 1.1)) ** 8;   // each one gives a little hop in turn
+      ctx.save(); ctx.shadowColor = hov ? '#ffffff' : C.gold; ctx.shadowBlur = hov ? 50 : 22; ctx.beginPath(); ctx.ellipse(px(i), mid + 116, 104 * inn, 12, 0, 0, Math.PI * 2); ctx.fillStyle = 'rgba(255,215,106,0.5)'; ctx.fill(); ctx.restore();
+      drawBigPresent(px(i), mid - 16 * hop, (hov ? 1.13 : 1) * inn, hov ? Math.sin(time * 16) * 0.05 : hop * 0.05 * Math.sin(time * 30));
+      if (!LITE) text(`press ${i + 1}`, px(i), mid + 156, 20, hov ? '#ffffff' : 'rgba(255,255,255,0.55)', 'center', '700');
+    });
+    if (giftSpin()) {
+      const can = gems >= PERK_COST[0];
+      text('or leave them wrapped and', CX, RR_Y - 58, 22, 'rgba(255,255,255,0.6)', 'center', '700');
+      button('spin', can ? 'SPIN THE PERK WHEEL  (press W)' : `PERK WHEEL: NEEDS ${PERK_COST[0]} GEMS`, CX - 220, RR_Y - 30, 440, RR_H, C.gold, !locked && can, 27);
+    }
+    return;
+  }
+  const u = offers[open], coal = u === COAL, rar = RARITY[u.r] || COAL_RAR, last = rerolls <= 0 || coal, shown = t >= GIFT_SHOWN;
+  // the other two wait at the sides; with no picks left they show what you missed
+  [0, 1, 2].filter(i => i !== open && offers[i]).forEach((i, s) => {
+    const x = s ? cardX(2) + CARD_W / 2 + 40 : cardX(0) + CARD_W / 2 - 40, seen = pres.gone.includes(i);
+    if (shown && (last || seen)) {
+      ctx.save(); ctx.globalAlpha = 0.7 * Math.min(1, (t - GIFT_SHOWN) / 0.4); ctx.translate(x, mid); ctx.scale(0.62, 0.62); drawCard(offers[i], -CARD_W / 2, -CARD_H / 2, false, -1); ctx.restore();
+      text(offers[i] === COAL ? 'PHEW! NOT THIS ONE' : seen ? 'YOU GAVE UP' : 'YOU MISSED', x, mid - 172, 20, offers[i] === COAL ? '#b9e87c' : 'rgba(255,255,255,0.6)', 'center', '800');
+    } else { ctx.globalAlpha = 0.6; drawBigPresent(x, mid, 0.72, 0, seen ? 1 : 0); ctx.globalAlpha = 1; }
+  });
+  if (t < GIFT_SHAKE) {   // it slides to the middle and shakes harder and harder, with a glow in the card's rarity colour
+    const q = t / GIFT_SHAKE, x = px(open) + (CX - px(open)) * Math.min(1, q * 2.5), glow = ctx.createRadialGradient(x, mid, 20, x, mid, 260);
+    glow.addColorStop(0, rar.color); glow.addColorStop(1, 'rgba(0,0,0,0)'); ctx.globalAlpha = 0.75 * q; ctx.fillStyle = glow; ctx.fillRect(x - 260, mid - 260, 520, 520); ctx.globalAlpha = 1;
+    drawBigPresent(x + Math.sin(t * 70) * 9 * q, mid, 1.05 + 0.18 * q, Math.sin(t * 52) * 0.13 * q);
+    return;
+  }
+  const b = t - GIFT_SHAKE, pop = easeBack(b / 0.5);
+  if (b < 0.45) { ctx.globalAlpha = 1 - b / 0.45; drawBigPresent(CX, mid + 60 * b, 1.23, 0, Math.min(1, b / 0.4)); ctx.globalAlpha = 1; }
+  ctx.save(); ctx.translate(CX, mid); ctx.scale(Math.max(0.01, pop), Math.max(0.01, pop)); drawCard(u, -CARD_W / 2, -CARD_H / 2, shown && cardAt(mx, my) === 1, -1); ctx.restore();
+  for (let i = 0; i < 70; i++) {   // ribbons and glitter, worked out from the clock
+    const life = 0.9 + (i % 7) * 0.12; if (b >= life) break;
+    const a = i * 2.399, v = 260 + (i * 53) % 520; ctx.globalAlpha = 1 - b / life; ctx.fillStyle = i % 4 ? XMAS_LIGHTS[i % 5] : '#ffffff';
+    if (coal) ctx.fillStyle = i % 3 ? '#23252e' : '#8fd14a';
+    ctx.save(); ctx.translate(CX + Math.cos(a) * v * b, mid + Math.sin(a) * v * b + 420 * b * b); ctx.rotate(a + b * 9); ctx.fillRect(-6, -3, 12, 6); ctx.restore();
+  }
+  ctx.globalAlpha = 1;
+  text(coal ? 'HA HA HA!' : u.r >= 5 ? 'LEGENDARY!' : u.r >= 3 ? 'WHAT A GIFT!' : 'YOU GOT', CX, 244, 40, u.r >= 3 || coal ? rar.color : '#ffffff', 'center', '900', 18);
+  if (!shown) return;
+  button('giftTake', (coal ? 'OH NO!' : u.place ? 'PLACE IT' : 'TAKE IT') + (LITE ? '' : '  (press Space)'), last ? CX - 190 : CX - 420, RR_Y - 30, 380, RR_H, C.gold, true, 27);
+  if (coal) text('Coal can\'t be given back. Good luck!', CX, RR_Y + 62, 22, '#b9e87c', 'center', '700');
+  if (!last) {
+    button('giftSwap', `OPEN ANOTHER${rerolls > 1 ? ' x' + rerolls : ''}  (press R)`, CX + 40, RR_Y - 30, 380, RR_H, C.teal, true, 27);
+    text('Open another and you give this one up for good', CX, RR_Y + 62, 22, 'rgba(255,255,255,0.65)', 'center', '700');
+  }
+}
+function drawStocking(x, y, k) {
+  ctx.save(); ctx.translate(x, y); ctx.scale(k, k); ctx.lineJoin = 'round';
+  const sock = new Path2D('M-13 -24 L13 -24 L13 8 Q14 13 24 16 C38 20 34 36 20 35 L-2 34 Q-14 32 -13 18 Z');
+  ctx.fillStyle = '#d3202f'; ctx.fill(sock); ctx.save(); ctx.clip(sock); ctx.fillStyle = '#1f9d55';
+  for (const [cx, cy, r] of [[30, 28, 13], [-11, 32, 12]]) { ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill(); }
+  ctx.restore(); ctx.lineWidth = 1.6; ctx.strokeStyle = '#7d0f1a'; ctx.stroke(sock);
+  rrect(-18, -34, 36, 14, 7); ctx.fillStyle = '#ffffff'; ctx.fill(); ctx.restore();
+}
+function drawSack(x, y, k) {
+  ctx.save(); ctx.translate(x, y); ctx.scale(k, k);
+  drawPresent(-9, -27, 0.9); drawPresent(11, -26, 0.8);
+  const g = ctx.createRadialGradient(-10, 0, 4, 0, 6, 40); g.addColorStop(0, '#e8394a'); g.addColorStop(1, '#7d0f1a');
+  ctx.beginPath(); ctx.moveTo(-17, -18); ctx.bezierCurveTo(-46, 6, -36, 36, -20, 36); ctx.lineTo(20, 36); ctx.bezierCurveTo(36, 36, 46, 6, 17, -18); ctx.closePath(); ctx.fillStyle = g; ctx.fill();
+  rrect(-22, -24, 44, 11, 5.5); ctx.fillStyle = '#ffffff'; ctx.fill();
+  text('$', 0, 12, 34, C.gold, 'center', '900', 0); ctx.restore();
+}
 function drawCards() {
-  ctx.fillStyle = 'rgba(3,10,18,0.8)'; ctx.fillRect(0, 0, W, H);
-  fitText(`${lvlName(level - 1)} CLEARED!`, CX, 140, 72, W - 200, C.gold, 'center', '900', 28);
+  if (XMAS) { drawPresents(); return; }
+  ctx.fillStyle = 'rgba(3,10,18,0.8)'; ctx.fillRect(0, 0, W, H); if (XMAS) xmasBackdrop();
+  fitText(`${lvlName(level - 1)} CLEARED!`, CX, 140, 72, W - 200, XMAS ? XC.frost : C.gold, 'center', '900', 28);
   fitText(`${money(lastScore)} against ${money(lastGoal)}  ·  +${gemsEarned} gems (◆ ${gems})  ·  Next: level ${lvlOf(level)} round ${rndOf(level)}, goal ${money(goalFor(level))}, points x${lvlOf(level)}`, CX, 212, 28, W - 120, '#ffffff', 'center', '600');
   const locked = time - upgradeAt < CARD_LOCK;
   ctx.globalAlpha = locked ? 0.45 + 0.5 * (time - upgradeAt) / CARD_LOCK : 1;
@@ -2502,30 +3349,35 @@ function drawCards() {
   rrect(RR_X - RR_W / 2, RR_Y - RR_H / 2, RR_W, RR_H, RR_H / 2);
   ctx.fillStyle = on ? (hoverReroll ? '#145a6b' : '#0c3442') : 'rgba(255,255,255,0.05)'; ctx.fill();
   ctx.lineWidth = 3; ctx.strokeStyle = on ? (hoverReroll ? C.gold : C.teal) : 'rgba(255,255,255,0.15)'; ctx.stroke();
+  if (XMAS) xmasPill(RR_X - RR_W / 2, RR_Y - RR_H / 2, RR_W, RR_H, C.teal, on, hoverReroll);
   text(on ? `↻  NEW CARDS${rerolls > 1 ? ' x' + rerolls : ''}  (press R)` : 'no new cards left', RR_X, RR_Y + 1, 26, on ? '#ffffff' : 'rgba(255,255,255,0.35)', 'center', '800');
   const canSpin = gems >= PERK_COST[0];   // even level 1 costs gems now
   button('spin', canSpin ? `SPIN THE PERK WHEEL  (press W)` : `PERK WHEEL: NEEDS ${PERK_COST[0]} GEMS`, CX + 30, RR_Y - RR_H / 2, RR_W, RR_H, C.gold, !locked && canSpin, 26);
   text('or', CX, RR_Y + 1, 22, 'rgba(255,255,255,0.55)', 'center', '700');
   text('★ common   ★★ rare   ★★★ very rare   ★★★★ ultra rare   ★★★★★ legendary', CX, RR_Y + 64, 20, 'rgba(255,255,255,0.5)', 'center', '600');
 }
+const COAL_RAR = { stars: '!  !  !', name: 'WATCH OUT', color: '#8fd14a', bg: '#26331a' };
 const RARITY_BAD = { stars: '!  !  !', name: 'WATCH OUT', color: STEAL_RED, bg: '#4a0812' };
 function drawCard(u, x, y, hov, i) {   // i < 0: no "press N" line (the card list)
-    const rar = RARITY[u.r] || RARITY_BAD;
+    const rar = RARITY[u.r] || (u.id === 'lumpCoal' ? COAL_RAR : RARITY_BAD);
     rrect(x, y, CARD_W, CARD_H, 26);
     const g = ctx.createLinearGradient(0, y, 0, y + CARD_H);
-    g.addColorStop(0, rar.bg); g.addColorStop(1, '#071722');
+    g.addColorStop(0, u.xmas ? '#8c1522' : rar.bg); g.addColorStop(1, u.xmas ? '#0c3b2a' : '#071722');   // Christmas cards: red to green
     ctx.fillStyle = g; ctx.fill();
-    ctx.lineWidth = hov ? 6 : 4; ctx.strokeStyle = hov ? '#ffffff' : rar.color;
-    ctx.shadowColor = rar.color; ctx.shadowBlur = hov ? 34 : u.r >= 3 ? 14 + 6 * u.r : 0;
-    ctx.stroke(); ctx.shadowBlur = 0;
+    if (XMAS) dressCard(x, y, rar, hov);
+    else {
+      ctx.lineWidth = hov ? 6 : 4; ctx.strokeStyle = hov ? '#ffffff' : rar.color;
+      ctx.shadowColor = rar.color; ctx.shadowBlur = hov ? 34 : u.r >= 3 ? 14 + 6 * u.r : 0;
+      ctx.stroke(); ctx.shadowBlur = 0;
+    }
     text(rar.stars, x + CARD_W / 2, y + 28, 26, rar.color, 'center', '900', 10);
-    text(rar.name, x + CARD_W / 2, y + 54, 16, rar.color, 'center', '800');
+    text(u.xmas ? rar.name + '  ·  CHRISTMAS' : rar.name, x + CARD_W / 2, y + 54, 16, u.xmas ? '#ffffff' : rar.color, 'center', '800');
     ctx.beginPath(); ctx.arc(x + CARD_W / 2, y + 148, 72, 0, Math.PI * 2);
     ctx.fillStyle = 'rgba(46,230,214,0.08)'; ctx.fill(); ctx.strokeStyle = 'rgba(255,197,61,0.5)'; ctx.lineWidth = 2; ctx.stroke();
     drawIcon(u, x + CARD_W / 2, y + 148);
     fitText(cardName(u), x + CARD_W / 2, y + 260, 36, CARD_W - 30, '#ffffff', 'center', '900');
     wrap(cardDesc(u), x + CARD_W / 2, y + 305, 22, CARD_W - 44, 'rgba(255,255,255,0.82)', 29);
-    const how = u.id === 'stealer' ? 'happens by itself' : u.id === 'jackpotDrop' ? 'play it now' : u.place ? (u.count ? `you place ${u.count}` : 'you place it') : 'added now';
+    const how = u.id === 'stealer' ? 'happens by itself' : u.id === 'lumpCoal' ? 'lasts one round' : u.id === 'jackpotDrop' ? 'play it now' : u.place ? (u.count ? `you place ${u.count}` : 'you place it') : 'added now';
     text(how, x + CARD_W / 2, y + CARD_H - 50, 20, u.id === 'stealer' ? STEAL_RED : u.place ? C.gold : C.teal, 'center', '800');
     if (!LITE && i >= 0) text(`press ${i + 1}`, x + CARD_W / 2, y + CARD_H - 22, 18, 'rgba(255,255,255,0.45)', 'center', '600');
 }
@@ -2533,8 +3385,8 @@ function drawCard(u, x, y, hov, i) {   // i < 0: no "press N" line (the card lis
 // ---------- Death Match wheel ----------
 const WHEEL_COLORS = ['#ff8a3d', '#7a2bd6', C.pink, '#1688c8', '#0f8f86', '#b0206a', '#d9a400', '#3d4fd6'];
 function drawWheel() {
-  ctx.fillStyle = 'rgba(3,10,18,0.86)'; ctx.fillRect(0, 0, W, H);
-  const wx = CX, wy = 585, r = 300, first = wheel.first, pk = wheel.perk, cols = pk ? PERK_LEVEL_COLORS[wheel.lvl] : WHEEL_COLORS;
+  ctx.fillStyle = 'rgba(3,10,18,0.86)'; ctx.fillRect(0, 0, W, H); if (XMAS) xmasBackdrop();
+  const wx = CX, wy = 585, r = 300, first = wheel.first, pk = wheel.perk, cols = XMAS ? WREATH_COLORS : pk ? PERK_LEVEL_COLORS[wheel.lvl] : WHEEL_COLORS;
   if (pk) {
     text('PERK WHEEL', CX, 100, 96, C.gold, 'center', '900', 34);
     const sub = ['Good prizes for 25 gems.', 'Bigger prizes, like Clone Storm and Golden Stack.', (jpUsed ? 'Legendary prizes (Jackpot Slots used this run).' : 'Legendary prizes and the JACKPOT SLOTS.')][wheel.lvl] + (perk('shield') ? '  (Your shield halves it.)' : '');
@@ -2548,8 +3400,9 @@ function drawWheel() {
   // wheel
   ctx.save(); ctx.translate(wx, wy);
   ctx.shadowColor = '#ff8a3d'; ctx.shadowBlur = 40;
-  ctx.beginPath(); ctx.arc(0, 0, r + 16, 0, Math.PI * 2); ctx.fillStyle = '#2a1206'; ctx.fill();
+  ctx.beginPath(); ctx.arc(0, 0, r + 16, 0, Math.PI * 2); ctx.fillStyle = XMAS ? '#0a3a21' : '#2a1206'; ctx.fill();
   ctx.shadowBlur = 0;
+  if (XMAS) drawWreath(r);
   const geo = wheelGeo();
   for (let i = 0; i < geo.length; i++) {
     const c = wheel.rot + geo[i].c - geo[0].c - Math.PI / 2, half = geo[i].size / 2, thin = half < WSEG / 2 - 0.01, won = wheel.result === i;
@@ -2566,27 +3419,37 @@ function drawWheel() {
     else fitText(a, lx, 0, fs, r * lw, '#ffffff', 'center', '900', 6);
     ctx.restore();
   }
+  if (XMAS) {   // candy cane dividers and rim, once every wedge is painted
+    for (const w of geo) { const a = wheel.rot + w.c - w.size / 2 - geo[0].c - Math.PI / 2; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r); candyStroke(7, XC.red, 12); }
+    ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); candyStroke(7, XC.red, 14);
+  }
   // studs round the rim
   const studs = [];
   for (const w of geo) studs.push(w.c - w.size / 2, ...(w.size > WSEG * 0.75 ? [w.c] : []));   // one at each wedge edge, one mid-wedge on full ones
-  for (const s0 of studs) {
+  if (XMAS) drawWreathLights(r);
+  else for (const s0 of studs) {
     const a = wheel.rot + s0 - geo[0].c - Math.PI / 2;
     ctx.beginPath(); ctx.arc(Math.cos(a) * (r + 8), Math.sin(a) * (r + 8), 6, 0, Math.PI * 2); ctx.fillStyle = C.gold; ctx.fill();
   }
-  ctx.beginPath(); ctx.arc(0, 0, 62, 0, Math.PI * 2); ctx.fillStyle = '#071722'; ctx.fill();
-  ctx.lineWidth = 5; ctx.strokeStyle = C.gold; ctx.stroke();
-  if (pk) { text('PERK', 0, -12, 22, C.gold, 'center', '900', 8); text('WHEEL', 0, 14, 22, C.gold, 'center', '900', 8); }
-  else { text('★★★★★', 0, -12, 18, '#ff8a3d', 'center', '900', 8); text('LEGENDARY', 0, 16, 15, '#ff8a3d', 'center', '800'); }
+  if (XMAS) drawBaubleHub(62);
+  else { ctx.beginPath(); ctx.arc(0, 0, 62, 0, Math.PI * 2); ctx.fillStyle = '#071722'; ctx.fill(); ctx.lineWidth = 5; ctx.strokeStyle = C.gold; ctx.stroke(); }
+  const hc = XMAS ? '#ffffff' : pk ? C.gold : '#ff8a3d';
+  if (pk) { text('PERK', 0, -12, 22, hc, 'center', '900', XMAS ? 0 : 8); text('WHEEL', 0, 14, 22, hc, 'center', '900', XMAS ? 0 : 8); }
+  else { text('★★★★★', 0, -12, 18, XMAS ? '#ffe58a' : hc, 'center', '900', XMAS ? 0 : 8); text('LEGENDARY', 0, 16, 15, hc, 'center', '800'); }
   ctx.restore();
   // pointer at the top
-  ctx.beginPath(); ctx.moveTo(wx - 30, wy - r - 50); ctx.lineTo(wx + 30, wy - r - 50); ctx.lineTo(wx, wy - r + 14); ctx.closePath();
-  ctx.fillStyle = '#ffffff'; ctx.shadowColor = C.gold; ctx.shadowBlur = 20; ctx.fill(); ctx.shadowBlur = 0;
-  ctx.lineWidth = 4; ctx.strokeStyle = C.gold; ctx.stroke();
+  if (XMAS) { drawBow(wx, wy + r + 16, 0.8); drawStarPointer(wx, wy - r + 22); }
+  else {
+    ctx.beginPath(); ctx.moveTo(wx - 30, wy - r - 50); ctx.lineTo(wx + 30, wy - r - 50); ctx.lineTo(wx, wy - r + 14); ctx.closePath();
+    ctx.fillStyle = '#ffffff'; ctx.shadowColor = C.gold; ctx.shadowBlur = 20; ctx.fill(); ctx.shadowBlur = 0;
+    ctx.lineWidth = 4; ctx.strokeStyle = C.gold; ctx.stroke();
+  }
   // prize, or the prompt
   if (wheel.result >= 0) {
     const u = wheel.prize, bad = u.id === 'stealer', edge = bad ? STEAL_RED : '#ff8a3d';
-    rrect(CX - 520, 915, 1040, 140, 26); ctx.fillStyle = bad ? '#4a0812' : '#4a2108'; ctx.fill();
+    rrect(CX - 520, 915, 1040, 140, 26); ctx.fillStyle = bad ? '#4a0812' : XMAS ? '#5c0d18' : '#4a2108'; ctx.fill();
     ctx.lineWidth = 4; ctx.strokeStyle = edge; ctx.shadowColor = edge; ctx.shadowBlur = 24; ctx.stroke(); ctx.shadowBlur = 0;
+    if (XMAS) { candyStroke(8, '#1f9d55', 18); snowCap(CX - 495, 913, 990, 11); drawHolly(CX - 490, 950, 1.1); drawHolly(CX + 490, 950, 1.1, -1); }
     fitText(bad ? 'UH OH: POINT STEALER!' : `YOU WON: ${u.name.toUpperCase()}`, CX, 952, 44, 980, bad ? '#ff8a9a' : C.gold, 'center', '900', 16);
     fitText(u.desc, CX, 996, 26, 980, '#ffffff', 'center', '600');
     if (time - wheel.doneAt > 0.8 && Math.sin(time * 4) > -0.3)
@@ -2595,11 +3458,16 @@ function drawWheel() {
     text(pk && PERK_COST[wheel.lvl] ? `Click or press Space to spin  (◆ ${PERK_COST[wheel.lvl]} gems)` : 'Click or press Space to spin', CX, 965, 46, C.gold, 'center', '800', 20);
   }
   if (pk) for (let i = 0; i < 3; i++) {   // the three levels, on the right
-    const x = 1290, y = 300 + i * 140, w = 330, h = 120, sel = wheel.lvl === i, open = !wheel.spinning && wheel.result < 0, can = gems >= PERK_COST[i] && perkOpen(i);
+    const x = XMAS ? 1325 : 1290, y = 300 + i * 140, w = 330, h = 120, sel = wheel.lvl === i, open = !wheel.spinning && wheel.result < 0, can = gems >= PERK_COST[i] && perkOpen(i);
     if (!open && !sel) ctx.globalAlpha = 0.35;
-    rrect(x, y, w, h, 20); ctx.fillStyle = sel ? '#3a2f10' : '#0c3442'; ctx.fill();
+    rrect(x, y, w, h, 20); ctx.fillStyle = XMAS ? (sel ? '#8f1522' : '#0d4429') : sel ? '#3a2f10' : '#0c3442'; ctx.fill();
     ctx.lineWidth = sel ? 5 : 3; ctx.strokeStyle = sel ? C.gold : can ? C.teal : 'rgba(255,255,255,0.2)';
     ctx.shadowColor = C.gold; ctx.shadowBlur = sel ? 24 : 0; ctx.stroke(); ctx.shadowBlur = 0;
+    if (XMAS) {   // gift tags: a candy cane edge, snow, and a string through the hole
+      candyStroke(sel ? 8 : 6, sel ? C.gold : can ? XC.red : '#5b6f8f', 16); snowCap(x + 16, y - 1, w - 32, 9);
+      ctx.beginPath(); ctx.arc(x + 28, y + h / 2, 9, 0, Math.PI * 2); ctx.fillStyle = '#06121f'; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = '#e5b43c'; ctx.stroke();
+      ctx.lineWidth = 2.5; ctx.beginPath(); ctx.moveTo(x + 28, y + h / 2); ctx.bezierCurveTo(x + 4, y + h / 2 - 26, x - 22, y + h / 2 + 22, x - 14, y + h / 2 - 6); ctx.stroke();
+    }
     text(`LEVEL ${i + 1}${!LITE && open ? `  (press ${i + 1})` : ''}`, x + w / 2, y + 30, 28, sel ? C.gold : '#ffffff', 'center', '900');
     if (PERK_COST[i]) { drawGemIcon(x + w / 2 - 34, y + 66, 15); text(String(PERK_COST[i]), x + w / 2 - 12, y + 66, 30, can ? '#ffffff' : 'rgba(255,255,255,0.4)', 'left', '900'); }
     else text('FREE', x + w / 2, y + 66, 30, C.teal, 'center', '900');
@@ -2607,7 +3475,7 @@ function drawWheel() {
     ctx.globalAlpha = 1;
     if (open && can) btns.push({ id: 'plvl' + i, x, y, w, h });
   }
-  if (pk && !wheel.spinning && wheel.result < 0) button('wheelBack', wheel.dm ? '←  PRIZE WHEEL  (press B)' : '←  BACK TO THE CARDS  (press B)', 40, H - 104, 470, 64, C.teal, true, 24);
+  if (pk && !wheel.spinning && wheel.result < 0) button('wheelBack', wheel.dm ? '←  PRIZE WHEEL  (press B)' : XMAS ? '←  BACK TO THE PRESENTS  (press B)' : '←  BACK TO THE CARDS  (press B)', 40, H - 104, 470, 64, C.teal, true, 24);
   if (!pk && !wheel.spinning && wheel.result < 0) {   // the Perk Wheel is open in the Death Match too, as a paid extra spin first
     const can = gems >= PERK_COST[0];
     button('dmPerk', can ? 'PERK WHEEL FIRST  (press W)' : `PERK WHEEL: NEEDS ${PERK_COST[0]} GEMS`, 40, H - 104, 470, 64, C.gold, can, 24);
@@ -2615,13 +3483,15 @@ function drawWheel() {
 }
 
 // ---------- Screens ----------
-function overlay() { ctx.fillStyle = 'rgba(3,10,18,0.8)'; ctx.fillRect(0, 0, W, H); }
+function overlay() { ctx.fillStyle = 'rgba(3,10,18,0.8)'; ctx.fillRect(0, 0, W, H); if (XMAS) xmasBackdrop(); }
 function drawScreens() {
-  if (state === 'title') {
+  if (state === 'hello') drawHello();
+  else if (state === 'title') {
     overlay();
     const bob = Math.sin(time * 2) * 8;
-    text('PEG', CX, 260 + bob, 180, C.teal, 'center', '900', 40);
-    text('DROP', CX, 430 + bob, 180, C.gold, 'center', '900', 40);
+    if (XMAS) drawXmasTitle();
+    text('PEG', CX, 260 + bob, 180, XMAS ? '#ff4b4b' : C.teal, 'center', '900', 40);
+    text('DROP', CX, 430 + bob, 180, XMAS ? '#3ddc84' : C.gold, 'center', '900', 40);
     text('Drop chips, clone them on pink, double them on gold.', CX, 570, 38, '#ffffff', 'center', '600');
     text('Score on every bounce, beat each round\'s goal, then pick an upgrade and build your board.', CX, 620, 30, 'rgba(255,255,255,0.75)', 'center', '500');
     const bw = 262, gp = 20, bx = CX - (6 * bw + 5 * gp) / 2;
@@ -2636,6 +3506,7 @@ function drawScreens() {
   } else if (state === 'over') {
     overlay();
     const dm = inDeathMatch(level);
+    if (XMAS) { drawSnowman(200, 930); drawLitTree(1720, 940, 400); }
     text(dm ? 'DEATH MATCH OVER' : 'GAME OVER', CX, 230, dm ? 96 : 110, C.pink, 'center', '900', 30);
     fitText(`${dm ? `Death Match round ${level - LAST_ROUND} (survived ${level - LAST_ROUND - 1})` : `Level ${lvlOf(level)}, round ${rndOf(level)}`}: ${money(lastScore)} of ${money(lastGoal)}`, CX, 345, 40, W - 160, 'rgba(255,255,255,0.8)', 'center', '600');
     text(money(total), CX, 470, 140, '#ffffff', 'center', '900', 30);
@@ -2648,6 +3519,7 @@ function drawScreens() {
     rrect(CX - CONT_W / 2, CONT_Y - CONT_H / 2, CONT_W, CONT_H, CONT_H / 2);
     ctx.fillStyle = can ? (hov ? '#145a6b' : '#0c3442') : 'rgba(255,255,255,0.05)'; ctx.fill();
     ctx.lineWidth = 3; ctx.strokeStyle = can ? (hov ? C.gold : C.teal) : 'rgba(255,255,255,0.15)'; ctx.stroke();
+    if (XMAS) xmasPill(CX - CONT_W / 2, CONT_Y - CONT_H / 2, CONT_W, CONT_H, C.gold, can, hov);
     fitText(can ? (cost ? `CONTINUE: STACK REFILLED FOR ◆ ${cost}  (press C)` : `SECOND CHANCE: STACK REFILLED  (press C)`) : `A full stack costs ◆ ${cost} gems  ·  you have ${gems}`,
       CX, CONT_Y + 1, can ? 28 : 24, CONT_W - 50, can ? '#ffffff' : 'rgba(255,255,255,0.4)', 'center', '800');
     if (shopWiped) fitText('No continue left, so your Gem Shop perks were reset. Your gems are kept.', CX, 846, 24, W - 300, '#ff8fb8', 'center', '700');
@@ -2669,8 +3541,8 @@ function drawScreens() {
 
 function drawSettings() {
   overlay();
-  const pw = 1060, ph = 680, px = CX - pw / 2, py = 190;
-  rrect(px, py, pw, ph, 30); ctx.fillStyle = '#071a26'; ctx.fill(); ctx.lineWidth = 4; ctx.strokeStyle = C.teal; ctx.stroke();
+  const pw = 1060, ph = 770, px = CX - pw / 2, py = 190;
+  rrect(px, py, pw, ph, 30); ctx.fillStyle = '#071a26'; ctx.fill(); ctx.lineWidth = 4; ctx.strokeStyle = C.teal; ctx.stroke(); if (XMAS) xmasFrame(px, py, pw, ph, 30);
   text('SETTINGS', CX, py + 80, 72, C.gold, 'center', '900', 24);
   text('SOUND VOLUME', CX, py + 180, 30, '#ffffff', 'center', '800');
   const on = !muted, k = volume / 100, ty = SET_TY;
@@ -2683,8 +3555,9 @@ function drawSettings() {
   button('volUp', '+', SET_TX + SET_TW + 60, ty - 40, 80, 80, C.teal, true, 48);
   text(on ? `${volume}%` : `SOUND OFF  (${volume}%)`, CX, ty + 80, 40, on ? '#ffffff' : C.pink, 'center', '900');
   button('volMute', `${muted ? 'TURN SOUND ON' : 'TURN SOUND OFF'}${LITE ? '' : '  (press S)'}`, CX - 240, py + 410, 480, 70, muted ? C.pink : C.teal, true, 26);
-  if (!LITE) text('Left and Right arrows change the volume  ·  C shows all the cards any time  ·  O opens Settings', CX, py + 525, 22, 'rgba(255,255,255,0.55)', 'center', '600');
-  button('setClose', LITE ? 'CLOSE' : 'CLOSE  (press B)', CX - 200, py + 570, 400, 70, C.gold, true, 28);
+  button('news', LITE ? "WHAT'S NEW" : "WHAT'S NEW  (press N)", CX - 240, py + 505, 480, 70, C.violet, true, 26);
+  if (!LITE) text('Left and Right arrows change the volume  ·  C shows all the cards any time  ·  O opens Settings', CX, py + 616, 22, 'rgba(255,255,255,0.55)', 'center', '600');
+  button('setClose', LITE ? 'CLOSE' : 'CLOSE  (press B)', CX - 200, py + 662, 400, 70, C.gold, true, 28);
 }
 
 // ---------- Buttons ----------
@@ -2692,9 +3565,12 @@ function drawSettings() {
 let btns = [];
 function button(id, label, x, y, w, h, color = C.teal, on = true, size = 28) {
   const hov = on && !LITE && mx >= x && mx <= x + w && my >= y && my <= y + h;
-  rrect(x, y, w, h, h / 2);
-  ctx.fillStyle = on ? (hov ? '#145a6b' : '#0c3442') : 'rgba(255,255,255,0.05)'; ctx.fill();
-  ctx.lineWidth = 3; ctx.strokeStyle = on ? (hov ? '#ffffff' : color) : 'rgba(255,255,255,0.15)'; ctx.stroke();
+  if (XMAS) xmasPill(x, y, w, h, color, on, hov);
+  else {
+    rrect(x, y, w, h, h / 2);
+    ctx.fillStyle = on ? (hov ? '#145a6b' : '#0c3442') : 'rgba(255,255,255,0.05)'; ctx.fill();
+    ctx.lineWidth = 3; ctx.strokeStyle = on ? (hov ? '#ffffff' : color) : 'rgba(255,255,255,0.15)'; ctx.stroke();
+  }
   fitText(label, x + w / 2, y + h / 2 + 1, size, w - 34, on ? '#ffffff' : 'rgba(255,255,255,0.35)', 'center', '800');
   if (on) btns.push({ id, x, y, w, h });
 }
@@ -2732,7 +3608,7 @@ function drawGems() {
 // ---------- Gem shop ----------
 const SH_W = 440, SH_H = 270, SH_GAP = 40, SH_Y = 250;
 function drawShop() {
-  ctx.fillStyle = 'rgba(3,10,18,0.9)'; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = 'rgba(3,10,18,0.9)'; ctx.fillRect(0, 0, W, H); if (XMAS) xmasBackdrop();
   text('GEM SHOP', CX, 120, 86, '#3fd8ff', 'center', '900', 30);
   text(shopFrom === 'over' ? 'Perks count straight away if you continue this game. They reset when a game ends with no continue.' : RUN_STATES.includes(shopFrom) ? 'Perks count in this game from the next round. They reset when a game ends with no continue.' : 'Perks start with your next game. They reset when a game ends with no continue.', CX, 196, 30, 'rgba(255,255,255,0.75)', 'center', '600');
   SHOP.forEach((it, i) => {
@@ -2746,6 +3622,7 @@ function drawShop() {
     ctx.lineWidth = hov ? 5 : 3; ctx.strokeStyle = fl > 0 ? '#ffffff' : max ? C.gold : can ? (hov ? '#ffffff' : '#3fd8ff') : 'rgba(255,255,255,0.2)';
     ctx.shadowColor = max ? C.gold : '#3fd8ff'; ctx.shadowBlur = hov || fl > 0 ? 26 + 30 * fl : 0; ctx.stroke(); ctx.shadowBlur = 0;
     const yy = y + (hov ? -8 : 0);
+    if (XMAS) { rrect(x, yy, SH_W, SH_H, 24); candyStroke(hov ? 10 : 7, fl > 0 || max ? C.gold : can ? XC.red : '#5b6f8f', 18); snowCap(x + 20, yy - 2, SH_W - 40, 12); drawHolly(x + 26, yy + 28, 0.95); drawHolly(x + SH_W - 26, yy + 28, 0.95, -1); }
     fitText(it.name, x + SH_W / 2, yy + 46, 36, SH_W - 40, '#ffffff', 'center', '900');
     wrap(it.desc, x + SH_W / 2, yy + 96, 24, SH_W - 60, 'rgba(255,255,255,0.8)', 31);
     if (it.costs.length > 1) for (let k = 0; k < it.costs.length; k++) {
@@ -2767,14 +3644,14 @@ function drawShop() {
 
 // ---------- All the cards (user, 2026-12-10): every card as it looks, 10 to a page ----------
 const onPerk = id => PERK_LEVELS.some(l => l.some(p => p.id === id));
-const CATALOG = UPGRADES.slice().sort((a, b) => a.r - b.r).map(u => ({ u, tag: onPerk(u.id) ? 'ALSO ON THE PERK WHEEL' : '' }))
+const CATALOG = UPGRADES.filter(u => !RESTING.has(u.id) || onPerk(u.id)).sort((a, b) => a.r - b.r).map(u => ({ u, tag: u.xmas ? 'UNTIL DECEMBER 26' : RESTING.has(u.id) ? 'PERK WHEEL ONLY' : onPerk(u.id) ? 'ALSO ON THE PERK WHEEL' : '' }))
   .concat(WHEEL.map(u => ({ u, tag: u.id === 'warpPockets3' ? 'PERK WHEEL LEVEL 3 ONLY' : u.id === 'megaBonanza' ? 'DEATH MATCH + PERK WHEEL' : !DM_WHEEL.includes(u) ? 'PERK WHEEL ONLY' : onPerk(u.id) ? 'DEATH MATCH + PERK WHEEL' : 'DEATH MATCH WHEEL ONLY' })),
-    [{ u: JACKPOT_DROP, tag: 'PERK WHEEL LEVEL 3 ONLY' }]);
+    [{ u: JACKPOT_DROP, tag: 'PERK WHEEL LEVEL 3 ONLY' }], XMAS ? [{ u: COAL, tag: 'HIDES IN THE PRESENTS' }] : []);
 const CAT_PER = 10, CAT_K = 0.7;
 let catPage = 0;
 const catPages = () => Math.ceil(CATALOG.length / CAT_PER);
 function drawCatalog() {
-  ctx.fillStyle = 'rgba(3,10,18,0.92)'; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = 'rgba(3,10,18,0.92)'; ctx.fillRect(0, 0, W, H); if (XMAS) xmasBackdrop();
   text('ALL THE CARDS', CX, 92, 72, C.gold, 'center', '900', 26);
   text(`Page ${catPage + 1} of ${catPages()}  ·  ★ common  ★★ rare  ★★★ very rare  ★★★★ ultra rare  ★★★★★ legendary`, CX, 152, 24, 'rgba(255,255,255,0.7)', 'center', '600');
   const cw = CARD_W * CAT_K, ch = CARD_H * CAT_K, gap = 28, x0 = CX - (5 * cw + 4 * gap) / 2;
@@ -2790,12 +3667,12 @@ function drawCatalog() {
 
 // ---------- Game update box ----------
 function drawNews() {
-  ctx.fillStyle = 'rgba(3,10,18,0.9)'; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = 'rgba(3,10,18,0.9)'; ctx.fillRect(0, 0, W, H); if (XMAS) xmasBackdrop();
   const bw = 1300, bh = 900, bx = CX - bw / 2, by = 80;
   box(bx, by, bw, bh, null);
-  text('GAME UPDATE', CX, by + 90, 92, C.gold, 'center', '900', 30);
+  text("WHAT'S NEW", CX, by + 90, 92, C.gold, 'center', '900', 30);
   if (newsPage === 1) { drawNewsCards(bx, by, bw, bh); return; }
-  text("Here's what's new since you last played.", CX, by + 160, 30, 'rgba(255,255,255,0.75)', 'center', '600');
+  text('The latest changes to the game.', CX, by + 160, 30, 'rgba(255,255,255,0.75)', 'center', '600');
   const top = by + NEWS_BOX.top, bot = by + NEWS_BOX.bottom, more = newsMax() > 0;
   ctx.save(); ctx.beginPath(); ctx.rect(bx + 20, top, bw - 40, bot - top); ctx.clip();
   let y = top + 30 - newsScroll;
@@ -2849,7 +3726,7 @@ function newsX(bx, by, bw) {
 
 // ---------- Leaderboard ----------
 function drawLeaderboard() {
-  ctx.fillStyle = 'rgba(3,10,18,0.9)'; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = 'rgba(3,10,18,0.9)'; ctx.fillRect(0, 0, W, H); if (XMAS) xmasBackdrop();
   text('LEADERBOARD', CX, 120, 86, C.pink, 'center', '900', 30);
   text('The 10 best games on this device', CX, 196, 30, 'rgba(255,255,255,0.75)', 'center', '600');
   box(CX - 660, 240, 1320, 630, null);
@@ -2916,7 +3793,7 @@ const TUT = [
       'There are 10 levels of 4 rounds. The goals keep growing, and so does the round multiplier: x1 in level 1, x2 in level 2, and so on.',
       'After level 10 comes the Death Match: endless rounds that pay no gems, and a continue costs 50 gems.'],
     art(x, y) {
-      box(x - 230, y - 120, 460, 230, 'LEVEL 1 · ROUND 1 GOAL', C.gold);
+      box(x - 230, y - 120, 460, 230, 'LEVEL 1 · ROUND 1 GOAL', XMAS ? XC.frost : C.gold);
       text('$25,000', x, y - 40, 60, '#ffffff', 'center', '900', 14);
       const p = 0.5 + 0.5 * Math.sin(time * 1.5);
       rrect(x - 190, y + 20, 380, 30, 15); ctx.fillStyle = 'rgba(255,255,255,0.08)'; ctx.fill();
@@ -2940,8 +3817,8 @@ const TUT = [
       });
     } },
   { title: 'UPGRADES AND THE PERK WHEEL', artY: 365, linesY: 525, lines: () => [
-      'After each round you clear, pick 1 of 3 upgrade cards. Some you place on the board yourself.',
-      'More stars means rarer and stronger. Don\'t like the three? Take a free NEW CARDS. ALL CARDS on the title screen shows them all.',
+      XMAS ? 'After each round you clear, pick 1 of 3 presents. They all look the same, and each one hides an upgrade card.' : 'After each round you clear, pick 1 of 3 upgrade cards. Some you place on the board yourself.',
+      XMAS ? 'More stars means rarer and stronger. Don\'t like your card? Give it up and open another present. ALL CARDS on the title screen shows them all.' : 'More stars means rarer and stronger. Don\'t like the three? Take a free NEW CARDS. ALL CARDS on the title screen shows them all.',
       'Or spin the Perk Wheel for gems instead: level 1 costs 25 gems and has good prizes.',
       'Level 2 (50 gems) has bigger prizes. Level 3 (75 gems) has legendary prizes and the Jackpot Slots, once per run (a head start on the next goal; three JACKPOTs meet the whole goal).'],
     art(x, y) {
@@ -2954,7 +3831,7 @@ const TUT = [
       for (let i = 0; i < 8; i++) {
         const a = time * 0.6 + i * Math.PI / 4;
         ctx.beginPath(); ctx.moveTo(x + 330, y - 10); ctx.arc(x + 330, y - 10, 100, a, a + Math.PI / 4); ctx.closePath();
-        ctx.fillStyle = PERK_COLORS[i % PERK_COLORS.length]; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = '#ffe2b0'; ctx.stroke();
+        ctx.fillStyle = (XMAS ? WREATH_COLORS : PERK_COLORS)[i % (XMAS ? 8 : PERK_COLORS.length)]; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = '#ffe2b0'; ctx.stroke();
       }
       ctx.beginPath(); ctx.arc(x + 330, y - 10, 26, 0, Math.PI * 2); ctx.fillStyle = '#071722'; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = C.gold; ctx.stroke();
     } },
@@ -2971,7 +3848,7 @@ const TUT = [
     } },
 ];
 function drawTut() {
-  ctx.fillStyle = 'rgba(3,10,18,0.92)'; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = 'rgba(3,10,18,0.92)'; ctx.fillRect(0, 0, W, H); if (XMAS) xmasBackdrop();
   box(CX - 760, 100, 1520, 900, null);
   const pg = TUT[tutPage], last = tutPage === TUT.length - 1;
   text(`HOW TO PLAY  ·  ${tutPage + 1} OF ${TUT.length}`, CX, 150, 24, C.teal, 'center', '800');
@@ -3038,7 +3915,9 @@ function drawFrame(now) {
   drawChips();
   drawFx();
   ctx.setTransform(scale, 0, 0, scale, offX, offY);
+  drawGrin();
   btns = [];
+  if (canStop()) button('placeDone', 'DONE  (press D)', R - 250, 153, 230, 40, C.gold, true, 21);
   drawLeft();
   drawRight();
   drawScreens();
@@ -3046,4 +3925,5 @@ function drawFrame(now) {
   placeNameBox();
 }
 slots = makeSlots();
+if (XMAS && (XMAS_FORCED || localStorage.getItem('pegdrop.xmasHello') !== helloDay())) state = 'hello';
 requestAnimationFrame(frame);
