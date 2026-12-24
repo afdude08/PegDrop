@@ -313,9 +313,11 @@ let state = 'title';   // title | upgrade | wheel | place | play | over | news
 // 'YYYY-MM-DD' + letter form. With no saved id, or nothing newer than it, the newest update shows, so the box is never empty.
 // The box scrolls (user, 2026-12-12): mouse wheel, the scroll bar on the right (drag it or click the track), arrow keys.
 // What goes in it (user, 2026-12-12): new features and bug fixes only, never looks-only (cosmetic) changes.
-const NEWS_ID = XMAS ? '2026-12-24b' : '2026-12-17c';   // the Christmas lines only show while Christmas is on
+const NEWS_ID = XMAS ? '2026-12-24c' : '2026-12-17c';   // the Christmas lines only show while Christmas is on
 const NEWS_ALL = [
   ...(XMAS ? [
+    ['THE GRINCH HAS NEW TRICKS', 'He can rob a pocket, hide one of your chips or freeze your pegs. Each one can be beaten.', '2026-12-24c'],
+    ['A CHANGE OF HEART', 'Once in a while the Grinch turns nice: he gives back what he took and lets you open another present.', '2026-12-24c'],
     ['A PRESENT TO START EVERY GAME', 'Open it for a power-up card, rare to legendary, or 25 gems. It takes the place of the starting kit.', '2026-12-24b'],
     ["SANTA'S GIFT BALLS", 'His balls have powers now: clone, gold, star, warp, cracker or Midas. Pegs he changes last all level, and he smashes coal.', '2026-12-24b'],
     ['CHRISTMAS IS HERE', 'Four Christmas cards join the game until the end of December 26. They count on the leaderboard too.', '2026-12-24'],
@@ -379,8 +381,8 @@ const NEWS = NEWS_ALL.filter(n => isNewToPlayer(n[2]));
 // Page 2 of the box (user, 2026-12-12): the newest cards, as they look on the All Cards screen. NEXT on page 1
 // leads here, CLOSE here ends it. Each card is tagged with the update it came in; only the ones new to this
 // player show, each with a NEW badge. No new cards: no page 2, and page 1 has CLOSE.
-const NEWS_CARDS = [...(XMAS ? XMAS_CARDS.map(u => u.id).concat('lumpCoal').map(id => ({ id, upd: '2026-12-24' })) : []), { id: 'warpPockets3', upd: '2026-12-12c' }, { id: 'jackpotDrop', upd: '2026-12-12b' }, { id: 'bigBoard', upd: '2026-12-12' },
-  { id: 'secondLife', upd: '2026-12-12' }, { id: 'gemRefill', upd: '2026-12-12' }].filter(c => isNewToPlayer(c.upd)).map(c => ({ id: c.id, isNew: true }));
+const NEWS_CARDS = [...(XMAS ? XMAS_CARDS.map(u => u.id).concat('lumpCoal').map(id => ({ id, upd: '2026-12-24' })).concat(['pickpocket', 'chipnap', 'grinchSleigh', 'bigHeart'].map(id => ({ id, upd: '2026-12-24c' }))) : []), { id: 'warpPockets3', upd: '2026-12-12c' }, { id: 'jackpotDrop', upd: '2026-12-12b' }, { id: 'bigBoard', upd: '2026-12-12' },
+  { id: 'secondLife', upd: '2026-12-12' }, { id: 'gemRefill', upd: '2026-12-12' }].filter(c => isNewToPlayer(c.upd)).slice(0, 5).map(c => ({ id: c.id, isNew: true }));   // 5 fit in the box
 let newsPage = 0;
 function newsAdvance() { if (newsPage === 0 && NEWS_CARDS.length) newsPage = 1; else closeNews(); }
 function openNews() { newsPage = 0; newsScroll = 0; state = 'news'; }   // from Settings, and back to Settings
@@ -577,7 +579,7 @@ function slotValue(s) {
 
 function newRun() {
   for (const p of pegs) { p.base = 'normal'; p.type = 'normal'; p.used = false; p.removed = false; p.opened = false; p.santa = null; }
-  sleighs = 0; sleigh = null; coalNext = coalOn = false; coalAt = {}; grin = null;
+  sleighs = 0; sleigh = null; trickNext = null; heartCash = grinTook = 0; lastTrick = null; clearTricks(); coalAt = {}; grin = null;
   for (const h of holes) h.stick = null;
   sticks = [];
   slots = makeSlots();
@@ -681,7 +683,7 @@ function startLevel() {
   chips = []; popups = [];
   for (const p of pegs) if (p.base === 'normal') p.type = 'normal';
   for (const p of pegs) p.opened = false;   // new presents every round
-  if (XMAS) layCoal();
+  if (XMAS) layTrick();
   sleigh = sleighs ? { t: 0, sung: false, drops: Array.from({ length: 3 * sleighs }, () => L + BR + Math.random() * (R - L - 2 * BR)).sort((a, b) => a - b) } : null;
   rearm();
   state = 'play';
@@ -692,6 +694,10 @@ function startLevel() {
     banner = headStart.jack ? { text: 'JACKPOT!', sub: 'Goal met before your first chip. Every chip is a bonus!', t: 0, color: C.gold }
       : { text: 'HEAD START', sub: `${money(headStart.amt)} of your ${money(goal)} goal is already in`, t: 0, color: C.gold };
     headNote = `  ·  ${money(headStart.amt)} head start`; headStart = null;
+  }
+  if (heartCash) {   // the Grinch gave it back: it counts like any points
+    roundScore += heartCash; total += heartCash; if (roundScore >= goal) goalHit = true;
+    banner = { text: 'THANK YOU, GRINCH!', sub: `${money(heartCash)} is already in`, t: 0, color: HEART_RAR.color }; heartCash = 0;
   }
   sfx.level();
 }
@@ -709,7 +715,7 @@ function rearm() {
 }
 function topUp(type, want) {
   let have = playPegs.filter(p => p.type === type && !p.santa).length;   // Santa's gold pegs are extra
-  const pool = playPegs.filter(p => p.type === 'normal' && p.row >= 1 && !p.coal);
+  const pool = playPegs.filter(p => p.type === 'normal' && p.row >= 1 && !p.coal && !p.nap);
   shuffle(pool);
   for (const p of pool) { if (have >= want) break; p.type = type; p.flash = 1; have++; }
 }
@@ -788,6 +794,8 @@ function bouncyPay(b, x, y) {
 function onPegHit(p, b, vn) {
   p.flash = 1;
   bounced(b, vn);
+  if (p.ice && iceHit(p, b, vn)) return;
+  if (p.nap) winBack(p);
   const plain = p.type === 'normal' && p.base === 'normal' && !p.santa && !p.cap;
   if (b.gift) giftHit(b, p); else if (p.coal) hitCoal(p, b);
   const rm = rowMult[p.row] || 1;
@@ -988,7 +996,7 @@ function stepChip(b, dt) {
   // Magnet pegs pull falling chips sideways toward them (only from a row or more above,
   // so a chip is never held on top of the magnet itself)
   if (!b.landed) for (const p of playPegs) {
-    if (p.type !== 'magnet') continue;
+    if (p.type !== 'magnet' || p.ice) continue;
     const dx = p.x - b.x, dy = p.y - b.y;
     if (dy > 60 && dy < 230 && Math.abs(dx) < 160) b.vx += Math.sign(dx) * 1300 * dt * (1 - Math.abs(dx) / 160);
   }
@@ -1001,7 +1009,7 @@ function stepChip(b, dt) {
   for (const t of teeth) toothCollide(b, t);
   for (const p of pegs) {
     if (p.removed || p.wall) continue;
-    const bouncy = p.type === 'bouncy' && lively;
+    const bouncy = p.type === 'bouncy' && lively && !p.ice;
     const vn = collide(b, p.x, p.y, p.r, bouncy ? 1.05 : REST, bouncy ? 650 : 0);
     if (vn > 0 && !b.landed) onPegHit(p, b, vn);
   }
@@ -1111,7 +1119,9 @@ function landPay(b) {
     sfx.bust(); lightPocket(s);
     return;
   }
-  const pts = Math.round(pays(s) * factor * roundMult * (b.star ? 2 : 1));   // Star Peg (Christmas): the pocket pays double
+  const loot = s.robbed ? robberHit(b, s, cx, Math.round(pays(s) * factor * roundMult * (b.star ? 2 : 1))) : 1;
+  if (!loot) return;   // the Pickpocket still has it
+  const pts = Math.round(pays(s) * factor * roundMult * (b.star ? 2 : 1) * loot);   // Star Peg (Christmas): the pocket pays double
   if (b.coal) { landCoal(b, s, cx, pts); return; }   // the Grinch takes it instead
   if (pts === 0) {
     sfx.bust();
@@ -1279,6 +1289,7 @@ if (XMAS) {
   Object.assign(sfx, XMAS_SFX, {
     giftShake() { for (let i = 0; i < 7; i++) noise(0.05, 0.05 + i * 0.012, i * 0.1, 900 + i * 120, 1.2); jingle(6, 0.06, 0.05, 0.1); },
     grinch(n) { for (let i = 0; i < n; i++) { tone(cn(-17 - i * 0.7), 0.11, 'sawtooth', 0.075, i * 0.14, 0.72); noise(0.07, 0.05, i * 0.14, 700, 1.4); } },   // ha ha ha
+    ice() { noise(0.06, 0.12, 0, 5200, 3); tone(nf(26), 0.12, 'triangle', 0.06); tone(nf(31), 0.14, 'sine', 0.05, 0.03); },
     coal() { noise(0.12, 0.16, 0, 420, 0.8, 'lowpass'); tone(cn(-22), 0.2, 'sine', 0.14, 0, 0.6); },
     wheelTick() { jingle(1, 0.06); musicBox(24, 0.035, 0, 0.15); },
     lever() { lever(); jingle(4, 0.06, 0.05); },
@@ -1680,7 +1691,7 @@ function update(dt) {
   }
   chips = chips.filter(c => c.fade > 0);
 
-  stepSleigh(dt); xmasGlow = Math.max(0, xmasGlow - dt * 0.8);
+  stepSleigh(dt); stepTrick(dt); xmasGlow = Math.max(0, xmasGlow - dt * 0.8);
   // The round ends when the whole stack has been dropped and the board is clear
   if (state === 'play' && chipsDropped > 0 && liveChips().length === 0 && chipsLeft === 0 && !freePlay && !(sleigh && sleigh.drops.length)) endLevel();
 
@@ -1718,7 +1729,7 @@ function refreshHover() {
 function endLevel() {
   lastScore = roundScore; lastGoal = goal;
   if (goalHit || roundScore >= goal) {   // a goal once reached stays reached, even if the Point Stealer takes some back
-    for (const sl of slots) sl.steal = false;
+    for (const sl of slots) sl.steal = false; clearTricks();
     gemsEarned = inDeathMatch(level) ? 0 : lvlOf(level); if (gemsEarned) addGems(gemsEarned);   // gems: the level number for every cleared round, kept between runs; none in the Death Match (user, 2026-12-12)
     level++;
     if (level > bestLevel) { bestLevel = level; localStorage.setItem('pegdrop.bestLevel', String(level)); }
@@ -1750,7 +1761,7 @@ function continueRun() {
   if (inDeathMatch(level) && secondLives > 0) secondLives--;
   else if (cost) addGems(-cost);
   continues++;
-  stack = fullStack(); chipsLeft = stack.length;
+  stack = fullStack(); chipsLeft = stack.length; for (const p of pegs) p.nap = null;   // a chip the Grinch stole is in the full stack again
   chips = []; state = 'play'; lastDrop = time;
   banner = { text: `+${stack.length} CHIPS`, sub: `${money(goal - roundScore)} to go`, t: 0, color: C.teal };
   sfx.level();
@@ -2616,7 +2627,7 @@ function drawSlots() {
     ctx.transform(1, 0, skew, 1, 0, 0);
     ctx.scale(1, 1.25);
     {   // big amounts: the number on top, the word (million, billion...) small underneath, so the number stays big
-      const [num, word] = (s.steal ? '-' + money(stealAmt(s)) : money(pays(s))).split(' ');
+      const [num, word] = (s.steal ? '-' + money(stealAmt(s)) : s.robbed ? 'STOLEN' : money(pays(s))).split(' ');
       const tc = s.steal || s.base === 0 ? '#ffffff' : '#06121f';
       if (word) { fitText(num, 0, -9, 32, SLOT_W - 10, tc, 'center', '900'); fitText(word.toUpperCase(), 0, 17, 15, SLOT_W - 14, tc, 'center', '900'); }
       else fitText(num, 0, 0, 34, SLOT_W - 10, tc, 'center', '900');
@@ -2771,7 +2782,8 @@ function drawTeeth() {
 function drawBoard() {
   drawSlots();
   drawTeeth();
-  for (const p of pegs) if (!p.wall) drawPeg(p);
+  for (const p of pegs) if (!p.wall) { drawPeg(p); if (p.nap) drawNap(p.x, p.y, 1.35); if (p.ice) drawIce(p.x, p.y, p.ice, p.flash); }
+  drawRobber();
   if (XMAS) for (const p of pegs) if (p.santa && !p.removed) drawFlake(p.x + 13, p.y - 13, 6);
   if (XMAS) {   // snow on the pocket dividers
     ctx.fillStyle = XC.snow;
@@ -2852,7 +2864,7 @@ function drawChips() {
     if (c.star) { ctx.fillStyle = '#fff3a8'; ctx.strokeStyle = '#06121f'; ctx.lineWidth = 1.5; starPath(c.x + 12, c.y - 13, 8, 3.6); ctx.fill(); ctx.stroke(); }   // touched a Star Peg
   }
   if (state === 'play' || state === 'place') drawDropper();
-  drawSleigh();
+  drawSleigh(); drawGrinchSleigh();
 }
 // The dropper: a glass tube that slides along the rail at the top of the board
 function drawDropper() {
@@ -3017,6 +3029,9 @@ function keyRows() {
   if (has('present')) rows.push(['present', 'a gift each round']);
   if (has('star')) rows.push(['star', 'x2 in the pocket']);
   if (playPegs.some(p => p.coal)) rows.push(['coal', 'pocket taken away']);
+  { const r = slots.find(q => q.robbed); if (r) rows.push(['loot', r.robbed > 1 ? 'hit him 2 times' : 'hit him once more']); }
+  if (playPegs.some(p => p.nap)) rows.push(['nap', 'your stolen chip']);
+  if (playPegs.some(p => p.ice)) rows.push(['ice', '2 hits to thaw']);
   if (hasW('guide')) rows.push(['w:guide', 'guides chips']);
   return rows;
 }
@@ -3031,6 +3046,9 @@ function drawKey(rows, rh = 30) {
     const y = 1052 - h + 64 + i * rh;
     if (k.startsWith('w:')) drawStick(demoStick(70, y, -0.5, k.slice(2), 20));
     else if (k === 'flake') drawFlake(70, y, 9);
+    else if (k === 'loot') drawGrinch(70, y + 3, 0.24);
+    else if (k === 'nap') drawNap(70, y, 0.8);
+    else if (k === 'ice') drawIce(70, y, 2, 0, 0.8);
     else drawPeg({ x: 70, y, r: k === 'present' || k === 'star' ? 6 : PR, type: k, base: k, flash: 0, used: false, coal: k === 'coal' });
     text(label, 105, y, rh < 28 ? 19 : 21, 'rgba(255,255,255,0.85)', 'left', '600');
   });
@@ -3151,6 +3169,14 @@ function drawIcon(u, x, y) {
     if (kind === 'clone') { drawChip(x - 22, y + 10, C.teal, '', 0.9, 0, 8); drawChip(x + 22, y - 10, C.teal, '', 0.9, 0, 8); }
   } else if (id === 'lumpCoal') {
     drawGrinch(x, y + 6, 0.98); drawCoalLump(x + 50, y + 46, 1.5);
+  } else if (id === 'pickpocket') {
+    drawGrinch(x - 8, y + 6, 0.9); drawLoot(x + 46, y + 42, 1.25);
+  } else if (id === 'chipnap') {
+    drawGrinch(x - 8, y + 6, 0.9); drawNap(x + 46, y + 42, 1.35);
+  } else if (id === 'grinchSleigh') {
+    drawGrinch(x - 8, y + 6, 0.9); ctx.fillStyle = '#cfe4f2'; ctx.beginPath(); ctx.arc(x + 46, y + 42, 10, 0, Math.PI * 2); ctx.fill(); drawIce(x + 46, y + 42, 1, 0, 1.4);
+  } else if (id === 'bigHeart') {
+    drawGrinch(x - 8, y + 6, 0.9); drawHeart(x + 42, y + 38, 1.6 + 0.15 * Math.sin(time * 6));
   } else if (id === 'pocketPresent') {
     drawPresent(x, y - 14, 1.9);
     fitText(state === 'cards' || state === 'news' ? '+$' : '+' + shortMoney(pocketAmt(u)), x, y + 44, 30, 116, '#ffffff', 'center', '900', 10);
@@ -3198,25 +3224,146 @@ function drawIcon(u, x, y) {
 // A chip that touches one goes black, and the pocket it lands in is taken away instead of paid (see land()).
 const COAL_PEGS = 1;   // was 3 (user, 2026-12-23: too harsh)
 const COAL = { id: 'lumpCoal', r: 0, name: 'Lump of Coal', desc: 'A peg turns to coal. Chips that hit it go black and lose their pocket\'s money.' };
-let coalNext = false, coalOn = false, coalAt = {}, grin = null;   // coalAt: the one round he shows up in, per level; coalNext: for the coming round; coalOn: this round; grin: he pops up to laugh
-// One random round in each level (user, 2026-12-23: not every round): he pops up beside the presents and one hides his coal
+// His other tricks (user, 2026-12-24): the present hides one at random, never the same one twice in a row. Each can be beaten.
+// Pickpocket: robs one of the 3 best pockets. The first chip in it pays nothing, the second makes him drop the loot: x2, and the pocket is yours again.
+// Chip Thief: one chip is hidden behind a peg; hit it to win it back with a bonus chip. Grinch's Sleigh: 3 snowballs, each freezing
+// a peg (one with a power, if there is one) and the two beside it; a frozen peg does nothing until its second hit.
+// Santa's gift balls beat them all: they smash coal, thaw pegs at once and chase him out of a pocket.
+// Big Heart (rare): he gives back what he took this game (at least a quarter of the next goal), and you pick from three new presents.
+const PICKPOCKET = { id: 'pickpocket', r: 0, name: 'Pickpocket', desc: 'He robs one of your best pockets. Hit him twice and the loot pays double.' };
+const CHIPNAP = { id: 'chipnap', r: 0, name: 'Chip Thief', desc: 'He hides one of your chips behind a peg. Hit it to win it back, plus one more.' };
+const GSLEIGH = { id: 'grinchSleigh', r: 0, name: "Grinch's Sleigh", desc: 'He drops 3 snowballs that freeze your pegs. The second hit thaws one.' };
+const HEART = { id: 'bigHeart', r: 0, name: 'A Change of Heart', desc: 'He gives back what he took, and you still get a present.' };
+const TRICKS = [COAL, PICKPOCKET, CHIPNAP, GSLEIGH], HEART_ODDS = 0.15;
+const isTrick = u => u === HEART || TRICKS.includes(u);
+let trickNext = null, trick = null, lastTrick = null, coalAt = {}, grin = null;   // coalAt: the one round he shows up in, per level; trickNext: for the coming round; trick: this round's; grin: he pops up to laugh
+let grinTook = 0, heartCash = 0;   // what he has taken this game; what he gives back at the start of the next round
+const heartAmt = () => Math.max(grinTook, tidy3(goalNow(level) * 0.25));
+// One random round in each level (user, 2026-12-23: not every round): he pops up beside the presents and one hides his trick
 function hideCoal() {
   const lv = lvlOf(level);
   if (!coalAt[lv]) coalAt[lv] = lv === 1 ? 2 + ((Math.random() * 3) | 0) : 1 + ((Math.random() * 4) | 0);   // no presents come before round 1 of level 1
   if (rndOf(level) !== coalAt[lv]) return;
-  offers[(Math.random() * offers.length) | 0] = COAL; sfx.grinch(5);
+  const list = TRICKS.filter(u => u !== lastTrick);
+  offers[(Math.random() * offers.length) | 0] = Math.random() < HEART_ODDS ? HEART : list[(Math.random() * list.length) | 0]; sfx.grinch(5);
 }
-function takeCoal() {
-  coalNext = true; lastPick = COAL.name; headNote = '';
+const TRICK_SAYS = { lumpCoal: `Dodge the coal peg: a black chip loses its pocket's money`, pickpocket: 'He is after a pocket! Hit him twice and the loot pays double',
+  chipnap: 'He hid one of your chips! Hit the glowing peg to win it back, plus one more', grinchSleigh: 'Here come snowballs! Hit a frozen peg twice to thaw it' };
+function takeTrick(u) {
+  headNote = '';
+  if (u === HEART) { heartCash += heartAmt(); grinTook = 0; offers = pickOffers(); newPresents(); pres.heart = true; return; }
+  trickNext = lastTrick = u; lastPick = u.name;
   if (nextRound()) return;
-  banner = { text: 'THE GRINCH IS HERE!', sub: `Dodge the coal peg: a black chip loses its pocket's money`, t: -0.6, color: '#8fd14a' };
+  banner = { text: 'THE GRINCH IS HERE!', sub: TRICK_SAYS[u.id], t: -0.6, color: '#8fd14a' };
   grin = { x: CX, y: 300, t: -0.9, k: 1.1, amt: 0 }; sfx.grinch(7);
 }
-function layCoal() {   // from startLevel
-  for (const p of pegs) p.coal = false;
-  coalOn = coalNext; coalNext = false; if (!coalOn) return;
-  const pool = playPegs.filter(p => p.type === 'normal' && !p.removed && !p.santa && p.row >= 2 && p.row <= 10); shuffle(pool);
-  for (const p of pool.slice(0, COAL_PEGS)) { p.coal = true; p.flash = 1; }
+function clearTricks() { trick = null; for (const p of pegs) { p.coal = false; p.nap = null; p.ice = 0; } for (const s of slots || []) s.robbed = 0; }
+const trickPegs = (r0, r1) => shuffle(playPegs.filter(p => p.type === 'normal' && !p.removed && !p.santa && p.row >= r0 && p.row <= r1));
+function layTrick() {   // from startLevel, once the stack is ready
+  clearTricks(); let u = trickNext; trickNext = null; if (!u) return;
+  if (u === CHIPNAP && stack.length < 2) u = COAL;
+  trick = { id: u.id, t: 0 };
+  if (u === COAL) for (const p of trickPegs(2, 10).slice(0, COAL_PEGS)) { p.coal = true; p.flash = 1; }
+  if (u === PICKPOCKET) { const top = slots.filter(q => !q.steal && !q.warp).sort((a, b) => b.v - a.v).slice(0, 3); trick.slot = top[(Math.random() * top.length) | 0]; if (!trick.slot) trick = null; }
+  if (u === CHIPNAP) {
+    const p = trickPegs(3, 9)[0], i = Math.max(0, stack.lastIndexOf('normal')); if (!p) { trick = null; return; }
+    p.nap = stack.splice(i, 1)[0]; p.flash = 1; chipsLeft = stack.length;
+  }
+}
+const TRICK_WAIT = 1, robberX = () => L - 50 + (trick.t - TRICK_WAIT) * 620, gSleighX = () => R + 300 - (trick.t - TRICK_WAIT) * 480;
+const slotMid = q => L + (slots.indexOf(q) + 0.5) * SLOT_W;
+function stepTrick(dt) {
+  if (!trick || state !== 'play') return;
+  trick.t += dt; if (trick.t < TRICK_WAIT) return;
+  if (trick.id === 'pickpocket' && !trick.done && robberX() >= slotMid(trick.slot)) {
+    trick.done = true; trick.slot.robbed = 2; trick.hitAt = -9; burst(slotMid(trick.slot), FLOOR - 40, C.gold, 26, 380);
+    popups.push({ x: Math.max(L + 90, Math.min(R - 90, slotMid(trick.slot))), y: DIV_TOP - 30, text: 'MINE! HA HA!', color: '#b9e87c', size: 34, t: 0 }); sfx.grinch(4);
+  }
+  if (trick.id === 'grinchSleigh') {
+    if (!trick.aims) {   // powers first, then plain pegs, well apart from each other
+      const ok = playPegs.filter(p => !p.removed && p.row >= 1 && p.row <= 10), aims = [];
+      for (const p of shuffle(ok.filter(q => q.type !== 'normal' && q.type !== 'ring')).concat(shuffle(ok.slice()))) if (aims.length < 3 && aims.every(q => Math.hypot(q.x - p.x, q.y - p.y) > 190)) aims.push(p);
+      trick.aims = aims.sort((a, b) => b.x - a.x); trick.balls = []; sfx.grinch(5);
+    }
+    while (trick.aims.length && gSleighX() <= trick.aims[0].x) { const p = trick.aims.shift(); trick.balls.push({ p, x: p.x, y: 205, v: 60 }); }
+    for (const q of trick.balls) { q.v += 1100 * dt; q.y += q.v * dt; if (q.y >= q.p.y - 10) { q.hit = true; freeze(q.p); } }
+    trick.balls = trick.balls.filter(q => !q.hit);
+  }
+}
+function freeze(p) {
+  const near = playPegs.filter(q => !q.removed && q !== p).sort((a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y)).slice(0, 2);
+  for (const q of [p, ...near]) { q.ice = 2; q.flash = 1; burst(q.x, q.y, '#dff4ff', 16, 300); }
+  sfx.ice();
+}
+function iceHit(p, b, vn) {   // true: the ice took the hit
+  if (b.gift) { p.ice = 0; burst(p.x, p.y, '#dff4ff', 30, 460); giftPop(p, 'THAWED!', '#bfeaff'); sfx.ice(); return false; }
+  if (vn <= 40) return true;
+  p.ice--; burst(p.x, p.y, '#dff4ff', p.ice ? 8 : 26, p.ice ? 220 : 420); sfx.ice();
+  return p.ice > 0;
+}
+function winBack(p) {
+  const kind = p.nap; p.nap = null; if (freePlay) return;
+  stack.unshift(kind, 'normal'); chipsLeft = stack.length;
+  burst(p.x, p.y, '#8fd14a', 20, 420); burst(p.x, p.y, C.gold, 20, 420); giftPop(p, 'GOT IT BACK! +2 CHIPS', '#ffffff'); sfx.star();
+}
+// a chip lands in the pocket he robbed. 0: it pays nothing; 2: he drops the loot
+function robberHit(b, s, cx, pts) {
+  const px = Math.max(L + 110, Math.min(R - 110, cx)); trick.hitAt = time;
+  if (s.robbed > 1 && !b.gift) {
+    s.robbed--; grinTook += pts; trick.lost = pts; lightPocket(s); burst(cx, FLOOR - 50, '#8fd14a', 20, 380);
+    popups.push({ x: px, y: DIV_TOP - 30, text: 'OUCH! ONE MORE HIT!', color: '#b9e87c', size: 32, t: 0 }); sfx.coal(); return 0;
+  }
+  s.robbed = 0; grinTook = Math.max(0, grinTook - (trick.lost || 0)); trick.gone = time; burst(cx, FLOOR - 50, C.gold, 50, 560);
+  popups.push({ x: px, y: DIV_TOP - 30, text: 'HE DROPPED THE LOOT! x2', color: C.gold, size: 34, t: 0 }); sfx.star(); return 2;
+}
+function drawRobber() {   // sneaking along the pockets, sitting in the one he robbed, then tossed out
+  if (!trick || trick.id !== 'pickpocket' || trick.t < TRICK_WAIT || state === 'upgrade') return;
+  const end = slotMid(trick.slot);
+  if (trick.gone !== undefined) {
+    const q = time - trick.gone; if (q > 0.9) return;
+    ctx.save(); ctx.globalAlpha = 1 - q / 0.9; ctx.translate(end + 90 * q, FLOOR - 42 - 330 * q + 420 * q * q); ctx.rotate(q * 5); drawGrinch(0, 0, 0.55, true); ctx.restore(); return;
+  }
+  const x = trick.done ? end : robberX(), hurt = trick.done && time - trick.hitAt < 0.5;
+  drawGrinch(x - 10 + (hurt ? Math.sin(time * 60) * 5 : 0), FLOOR - 36 - (trick.done ? 0 : Math.abs(Math.sin(trick.t * 14)) * 9), 0.55, hurt);
+  if (trick.done) drawLoot(x + 30, FLOOR - 22, 0.95);
+}
+function drawGrinchSleigh() {   // right to left, so it never looks like Santa's
+  if (!trick || trick.id !== 'grinchSleigh' || state !== 'play' || trick.t < TRICK_WAIT) return;
+  for (const q of trick.balls || []) { ctx.fillStyle = '#ffffff'; ctx.shadowColor = '#9fdcff'; ctx.shadowBlur = 16; ctx.beginPath(); ctx.arc(q.x, q.y, 14, 0, Math.PI * 2); ctx.fill(); ctx.shadowBlur = 0; ctx.fillStyle = 'rgba(120,180,220,0.4)'; ctx.beginPath(); ctx.arc(q.x + 3, q.y + 4, 8, 0, Math.PI * 2); ctx.fill(); }
+  const x = gSleighX(); if (x < L - 330) return;
+  const y = 186 + Math.sin(time * 3.4) * 7;
+  ctx.save(); cabinetPath(0); ctx.clip(); ctx.translate(x, y); ctx.scale(-1, 1);
+  ctx.strokeStyle = 'rgba(185,232,124,0.9)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(44, -4); ctx.lineTo(140, -8); ctx.stroke();
+  drawReindeer(135, Math.sin(time * 5) * 3, 0.95, 0, false);
+  drawGrinch(-4, -26, 0.62);
+  ctx.beginPath(); ctx.moveTo(-52, -18); ctx.quadraticCurveTo(-48, 22, -20, 24); ctx.lineTo(34, 24); ctx.quadraticCurveTo(56, 16, 54, -10); ctx.quadraticCurveTo(36, 4, 20, 0); ctx.lineTo(-28, 0); ctx.quadraticCurveTo(-40, -2, -52, -18); ctx.closePath();
+  ctx.fillStyle = '#4b2a63'; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = '#8fd14a'; ctx.stroke();
+  ctx.lineWidth = 4; ctx.strokeStyle = '#c9ced8'; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(-46, 36); ctx.lineTo(48, 36); ctx.quadraticCurveTo(66, 36, 64, 22); ctx.moveTo(-26, 25); ctx.lineTo(-26, 36); ctx.moveTo(30, 25); ctx.lineTo(30, 36); ctx.stroke(); ctx.lineCap = 'butt';
+  ctx.fillStyle = '#ffffff'; for (const [a, b] of [[-44, -14], [-34, -22], [-26, -13]]) { ctx.beginPath(); ctx.arc(a, b, 9, 0, Math.PI * 2); ctx.fill(); }
+  ctx.restore();
+}
+function drawLoot(x, y, k = 1) {   // a bag of money
+  ctx.save(); ctx.translate(x, y); ctx.scale(k, k); ctx.lineWidth = 2; ctx.strokeStyle = '#4d3213';
+  ctx.beginPath(); ctx.moveTo(-6, -11); ctx.quadraticCurveTo(-19, 2, -15, 13); ctx.quadraticCurveTo(0, 20, 15, 13); ctx.quadraticCurveTo(19, 2, 6, -11); ctx.lineTo(10, -19); ctx.lineTo(-10, -19); ctx.closePath(); ctx.fillStyle = '#a8763a'; ctx.fill(); ctx.stroke();
+  ctx.strokeStyle = C.gold; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(-7, -11); ctx.lineTo(7, -11); ctx.stroke(); text('$', 0, 4, 19, '#ffe9a0', 'center', '900'); ctx.restore();
+}
+function drawNap(x, y, k = 1) {   // your stolen chip, glowing green
+  const q = 0.5 + 0.5 * Math.sin(time * 6);
+  ctx.save(); ctx.strokeStyle = `rgba(143,209,74,${0.45 + 0.5 * q})`; ctx.lineWidth = 4; ctx.shadowColor = '#8fd14a'; ctx.shadowBlur = 26; ctx.beginPath(); ctx.arc(x, y, (17 + 3 * q) * k, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
+  drawChip(x, y, CHIP_COLORS[0], '', 1, 0, 12 * k);
+}
+function drawIce(x, y, hits, f = 0, k = 1) {
+  ctx.save(); ctx.translate(x, y); ctx.scale(k * (1 + 0.15 * f), k * (1 + 0.15 * f)); ctx.shadowColor = '#9fdcff'; ctx.shadowBlur = 10;
+  ctx.beginPath(); for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3 + 0.26; ctx.lineTo(Math.cos(a) * 18, Math.sin(a) * 18); } ctx.closePath();
+  ctx.fillStyle = 'rgba(150,215,255,0.36)'; ctx.fill(); ctx.shadowBlur = 0; ctx.lineWidth = 2.5; ctx.strokeStyle = '#e9f8ff'; ctx.stroke();
+  ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(-9, -8); ctx.lineTo(-3, -12); ctx.stroke();
+  if (hits < 2) { ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(-15, 5); ctx.lineTo(-5, 1); ctx.lineTo(-1, 8); ctx.lineTo(5, -3); ctx.lineTo(14, -9); ctx.moveTo(5, -3); ctx.lineTo(9, 8); ctx.moveTo(-5, 1); ctx.lineTo(-4, -10); ctx.stroke(); }
+  ctx.restore();
+}
+function drawHeart(x, y, k = 1) {
+  ctx.save(); ctx.translate(x, y); ctx.scale(k, k); ctx.shadowColor = '#ff7aa8'; ctx.shadowBlur = 16;
+  ctx.beginPath(); ctx.moveTo(0, 13); ctx.bezierCurveTo(-22, -2, -13, -17, 0, -7); ctx.bezierCurveTo(13, -17, 22, -2, 0, 13); ctx.closePath(); ctx.fillStyle = '#e8294f'; ctx.fill();
+  ctx.shadowBlur = 0; ctx.lineWidth = 1.5; ctx.strokeStyle = '#ffd3e2'; ctx.stroke(); ctx.restore();
 }
 function hitCoal(p, b) {
   if (b.coal) return;
@@ -3224,7 +3371,7 @@ function hitCoal(p, b) {
   popups.push({ x: Math.max(L + 90, Math.min(R - 90, p.x)), y: p.y - 30, text: 'COAL!', color: '#8fd14a', size: 34, t: 0 }); sfx.coal();
 }
 function landCoal(b, s, cx, pts) {   // the round never goes below $0, and neither does the run total
-  roundScore = Math.max(0, roundScore - pts); total = Math.max(0, total - pts);
+  const had = total; roundScore = Math.max(0, roundScore - pts); total = Math.max(0, total - pts); grinTook += had - total;
   burst(cx, FLOOR - 40, '#2a2d36', 36, 420); lightPocket(s);
   if (!pts) { sfx.bust(); return; }
   grin = { x: Math.max(L + 90, Math.min(R - 90, cx)), y: DIV_TOP - 70, t: 0, k: 0.72, amt: pts }; sfx.grinch(3);
@@ -3357,7 +3504,7 @@ function drawHello() {
   rrect(-430, y + 222, 860, 104, 24); ctx.fillStyle = 'rgba(4,13,23,0.6)'; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = XC.frost; ctx.stroke();
   text('DECEMBER 24 TO DECEMBER 26', 0, y + 256, 38, XC.frost, 'center', '900'); text(`ENDS IN ${xmasLeft()}`, 0, y + 299, 25, '#ffffff', 'center', '800');
   const rows = [[(a, b) => drawPresent(a, b, 1.9), 'Pick one of three presents after each round'], [(a, b) => drawTreePeg(a, b + 4, 1.9, 0), 'Four Christmas cards to win'],
-    [(a, b) => drawStocking(a, b, 0.62), 'Open a free present at the start of every game'], [(a, b) => drawGrinch(a, b + 4, 0.52), 'Watch out for the Grinch and his lumps of coal!']];
+    [(a, b) => drawStocking(a, b, 0.62), 'Open a free present at the start of every game'], [(a, b) => drawGrinch(a, b + 4, 0.52), 'Watch out for the Grinch and his dirty tricks!']];
   rows.forEach(([icon, line], i) => { const ry = y + 382 + i * 70; icon(-440, ry); text(line, -385, ry, 32, i === 3 ? '#b9e87c' : '#ffffff', 'left', '700'); });
   ctx.restore();
   if (time > 0.5) button('helloGo', LITE ? "LET'S PLAY!" : "LET'S PLAY!  (press Space)", CX - 230, 862, 460, 74, C.gold, true, 32);
@@ -3375,9 +3522,9 @@ function pickPresent(i) {
   if (time - upgradeAt < CARD_LOCK || pres.open >= 0 || pres.gone.includes(i) || !offers[i]) return;
   pres.open = i; pres.at = time; pres.popped = false; (sfx.giftShake || sfx.card)();
 }
-function takePresent() { if (!giftShown()) return; if (offers[pres.open] === COAL) { sfx.card(); takeCoal(); } else takeUpgrade(offers[pres.open]); }
+function takePresent() { if (!giftShown()) return; if (isTrick(offers[pres.open])) { sfx.card(); takeTrick(offers[pres.open]); } else takeUpgrade(offers[pres.open]); }
 function openAnother() {
-  if (!giftShown() || rerolls <= 0 || offers[pres.open] === COAL) return;   // coal can't be given back
+  if (!giftShown() || rerolls <= 0 || isTrick(offers[pres.open])) return;   // his tricks can't be given back
   rerolls--; pres.gone.push(pres.open); pres.open = -1; sfx.card();
   if (pres.gone.length >= offers.length) {   // all three opened (Extra Reroll): three new ones
     const old = offers.map(u => u.id);
@@ -3386,7 +3533,8 @@ function openAnother() {
 }
 function giftStep() {
   if (pres.open < 0 || pres.popped || time - pres.at < GIFT_SHAKE) return;
-  pres.popped = true; if (offers[pres.open] === COAL) { sfx.grinch(8); return; } sfx.present(); if (offers[pres.open].r >= 3) sfx.big();
+  pres.popped = true; const u = offers[pres.open];
+  if (isTrick(u) && u !== HEART) { sfx.grinch(8); return; } sfx.present(); if (u.r >= 3 || u === HEART) sfx.big();
 }
 const easeBack = u => { u = Math.max(0, Math.min(1, u)); return 1 + 2.7 * Math.pow(u - 1, 3) + 1.7 * Math.pow(u - 1, 2); };
 // one big present; every one looks the same. lift: 0 closed, 1 the lid has flown off
@@ -3408,7 +3556,7 @@ function drawBigPresent(x, y, k, rot = 0, lift = 0) {
   ctx.restore(); ctx.restore();
 }
 // Opening a present, shared by the three presents and the one at the start: t = seconds since it was picked
-const giftRar = u => RARITY[u.r] || COAL_RAR;
+const giftRar = u => RARITY[u.r] || (u === HEART ? HEART_RAR : COAL_RAR);
 function giftRays(u, t) {   // rays of light turn behind the card
   if (t <= GIFT_SHAKE) return;
   ctx.save(); ctx.translate(CX, CARD_Y + CARD_H / 2 + 10);
@@ -3429,7 +3577,7 @@ function giftOpening(u, t, x0, mid, hov) {
   for (let i = 0; i < 70; i++) {   // ribbons and glitter, worked out from the clock
     const life = 0.9 + (i % 7) * 0.12; if (b >= life) break;
     const a = i * 2.399, v = 260 + (i * 53) % 520; ctx.globalAlpha = 1 - b / life; ctx.fillStyle = i % 4 ? XMAS_LIGHTS[i % 5] : '#ffffff';
-    if (u === COAL) ctx.fillStyle = i % 3 ? '#23252e' : '#8fd14a';
+    if (isTrick(u) && u !== HEART) ctx.fillStyle = i % 3 ? '#23252e' : '#8fd14a';
     ctx.save(); ctx.translate(CX + Math.cos(a) * v * b, mid + Math.sin(a) * v * b + 420 * b * b); ctx.rotate(a + b * 9); ctx.fillRect(-6, -3, 12, 6); ctx.restore();
   }
   ctx.globalAlpha = 1;
@@ -3495,8 +3643,8 @@ function drawPresents() {
   clearedLine();
   const mid = CARD_Y + CARD_H / 2 + 10, px = i => cardX(i) + CARD_W / 2, open = pres.open, t = time - pres.at, locked = time - upgradeAt < CARD_LOCK;
   if (open < 0) {
-    const grinch = offers.some((u, i) => u === COAL && !pres.gone.includes(i));
-    fitText(grinch ? 'HA HA! ONE OF THESE HIDES MY COAL!' : pres.gone.length ? 'PICK ANOTHER PRESENT!' : 'PICK A PRESENT!', CX, 250, 46 + 2 * Math.sin(time * 4), 900, grinch ? '#b9e87c' : '#ffffff', 'center', '900', 20);
+    const grinch = offers.some((u, i) => isTrick(u) && !pres.gone.includes(i));
+    fitText(grinch ? 'HA HA! ONE OF THESE HIDES A DIRTY TRICK!' : pres.heart ? 'A PRESENT FROM THE GRINCH!' : pres.gone.length ? 'PICK ANOTHER PRESENT!' : 'PICK A PRESENT!', CX, 250, 46 + 2 * Math.sin(time * 4), 900, grinch ? '#b9e87c' : '#ffffff', 'center', '900', 20);
     if (grinch) { const up = easeBack((time - upgradeAt - 0.4) / 0.5); if (up > 0) { drawGrinch(1545, 300 + 60 * (1 - up), 1.35 * up); } }
     offers.forEach((u, i) => {
       if (pres.gone.includes(i)) { ctx.globalAlpha = 0.45; drawBigPresent(px(i), mid, 1, 0, 1); ctx.globalAlpha = 1; text('ALREADY OPENED', px(i), mid + 150, 20, 'rgba(255,255,255,0.5)', 'center', '800'); return; }
@@ -3513,21 +3661,22 @@ function drawPresents() {
     }
     return;
   }
-  const u = offers[open], coal = u === COAL, rar = RARITY[u.r] || COAL_RAR, last = rerolls <= 0 || coal, shown = t >= GIFT_SHOWN;
+  const u = offers[open], coal = isTrick(u), heart = u === HEART, rar = giftRar(u), last = rerolls <= 0 || coal, shown = t >= GIFT_SHOWN;
   // the other two wait at the sides; with no picks left they show what you missed
   [0, 1, 2].filter(i => i !== open && offers[i]).forEach((i, s) => {
     const x = s ? cardX(2) + CARD_W / 2 + 40 : cardX(0) + CARD_W / 2 - 40, seen = pres.gone.includes(i);
     if (shown && (last || seen)) {
       ctx.save(); ctx.globalAlpha = 0.7 * Math.min(1, (t - GIFT_SHOWN) / 0.4); ctx.translate(x, mid); ctx.scale(0.62, 0.62); drawCard(offers[i], -CARD_W / 2, -CARD_H / 2, false, -1); ctx.restore();
-      text(offers[i] === COAL ? 'PHEW! NOT THIS ONE' : seen ? 'YOU GAVE UP' : 'YOU MISSED', x, mid - 172, 20, offers[i] === COAL ? '#b9e87c' : 'rgba(255,255,255,0.6)', 'center', '800');
+      const mean = isTrick(offers[i]) && offers[i] !== HEART;
+      text(mean ? 'PHEW! NOT THIS ONE' : seen ? 'YOU GAVE UP' : 'YOU MISSED', x, mid - 172, 20, mean ? '#b9e87c' : 'rgba(255,255,255,0.6)', 'center', '800');
     } else { ctx.globalAlpha = 0.6; drawBigPresent(x, mid, 0.72, 0, seen ? 1 : 0); ctx.globalAlpha = 1; }
   });
   giftOpening(u, t, px(open), mid, shown && cardAt(mx, my) === 1);
   if (t < GIFT_SHAKE) return;
-  text(coal ? 'HA HA HA!' : u.r >= 5 ? 'LEGENDARY!' : u.r >= 3 ? 'WHAT A GIFT!' : 'YOU GOT', CX, 244, 40, u.r >= 3 || coal ? rar.color : '#ffffff', 'center', '900', 18);
+  text(heart ? 'HIS HEART GREW THREE SIZES!' : coal ? 'HA HA HA!' : u.r >= 5 ? 'LEGENDARY!' : u.r >= 3 ? 'WHAT A GIFT!' : 'YOU GOT', CX, 244, 40, u.r >= 3 || coal ? rar.color : '#ffffff', 'center', '900', 18);
   if (!shown) return;
-  button('giftTake', (coal ? 'OH NO!' : u.place ? 'PLACE IT' : 'TAKE IT') + (LITE ? '' : '  (press Space)'), last ? CX - 190 : CX - 420, RR_Y - 30, 380, RR_H, C.gold, true, 27);
-  if (coal) text('Coal can\'t be given back. Good luck!', CX, RR_Y + 62, 22, '#b9e87c', 'center', '700');
+  button('giftTake', (heart ? 'I\'M SORRY!' : coal ? 'OH NO!' : u.place ? 'PLACE IT' : 'TAKE IT') + (LITE ? '' : '  (press Space)'), last ? CX - 190 : CX - 420, RR_Y - 30, 380, RR_H, C.gold, true, 27);
+  if (coal) text(heart ? `He gives you ${money(heartAmt())}, and you still get a present` : 'His tricks can\'t be given back. Good luck!', CX, RR_Y + 62, 22, heart ? '#ffd3e2' : '#b9e87c', 'center', '700');
   if (!last) {
     button('giftSwap', `OPEN ANOTHER${rerolls > 1 ? ' x' + rerolls : ''}  (press R)`, CX + 40, RR_Y - 30, 380, RR_H, C.teal, true, 27);
     text('Open another and you give this one up for good', CX, RR_Y + 62, 22, 'rgba(255,255,255,0.65)', 'center', '700');
@@ -3569,10 +3718,11 @@ function drawCards() {
   text('or', CX, RR_Y + 1, 22, 'rgba(255,255,255,0.55)', 'center', '700');
   text('★ common   ★★ rare   ★★★ very rare   ★★★★ ultra rare   ★★★★★ legendary', CX, RR_Y + 64, 20, 'rgba(255,255,255,0.5)', 'center', '600');
 }
+const HEART_RAR = { stars: '♥  ♥  ♥', name: 'A SURPRISE', color: '#ff7aa8', bg: '#5a1230' };
 const COAL_RAR = { stars: '!  !  !', name: 'WATCH OUT', color: '#8fd14a', bg: '#26331a' };
 const RARITY_BAD = { stars: '!  !  !', name: 'WATCH OUT', color: STEAL_RED, bg: '#4a0812' };
 function drawCard(u, x, y, hov, i) {   // i < 0: no "press N" line (the card list)
-    const rar = RARITY[u.r] || (u.id === 'lumpCoal' ? COAL_RAR : RARITY_BAD);
+    const rar = RARITY[u.r] || (u === HEART ? HEART_RAR : isTrick(u) ? COAL_RAR : RARITY_BAD);
     rrect(x, y, CARD_W, CARD_H, 26);
     const g = ctx.createLinearGradient(0, y, 0, y + CARD_H);
     g.addColorStop(0, u.xmas ? '#8c1522' : rar.bg); g.addColorStop(1, u.xmas ? '#0c3b2a' : '#071722');   // Christmas cards: red to green
@@ -3590,7 +3740,7 @@ function drawCard(u, x, y, hov, i) {   // i < 0: no "press N" line (the card lis
     drawIcon(u, x + CARD_W / 2, y + 148);
     fitText(cardName(u), x + CARD_W / 2, y + 260, 36, CARD_W - 30, '#ffffff', 'center', '900');
     wrap(cardDesc(u), x + CARD_W / 2, y + 305, 22, CARD_W - 44, 'rgba(255,255,255,0.82)', 29);
-    const how = u.id === 'stealer' ? 'happens by itself' : u.id === 'lumpCoal' ? 'lasts one round' : u.id === 'jackpotDrop' ? 'play it now' : u.place ? (u.count ? `you place ${u.count}` : 'you place it') : 'added now';
+    const how = u.id === 'stealer' ? 'happens by itself' : u === HEART ? 'a gift from him' : isTrick(u) ? 'lasts one round' : u.id === 'jackpotDrop' ? 'play it now' : u.place ? (u.count ? `you place ${u.count}` : 'you place it') : 'added now';
     text(how, x + CARD_W / 2, y + CARD_H - 50, 20, u.id === 'stealer' ? STEAL_RED : u.place ? C.gold : C.teal, 'center', '800');
     if (!LITE && i >= 0) text(`press ${i + 1}`, x + CARD_W / 2, y + CARD_H - 22, 18, 'rgba(255,255,255,0.45)', 'center', '600');
 }
@@ -3860,7 +4010,7 @@ function drawShop() {
 const onPerk = id => PERK_LEVELS.some(l => l.some(p => p.id === id));
 const CATALOG = UPGRADES.filter(u => !RESTING.has(u.id) || onPerk(u.id)).sort((a, b) => a.r - b.r).map(u => ({ u, tag: u.xmas ? 'UNTIL DECEMBER 26' : RESTING.has(u.id) ? 'PERK WHEEL ONLY' : onPerk(u.id) ? 'ALSO ON THE PERK WHEEL' : '' }))
   .concat(WHEEL.map(u => ({ u, tag: u.id === 'warpPockets3' ? 'PERK WHEEL LEVEL 3 ONLY' : u.id === 'megaBonanza' ? 'DEATH MATCH + PERK WHEEL' : !DM_WHEEL.includes(u) ? 'PERK WHEEL ONLY' : onPerk(u.id) ? 'DEATH MATCH + PERK WHEEL' : 'DEATH MATCH WHEEL ONLY' })),
-    [{ u: JACKPOT_DROP, tag: 'PERK WHEEL LEVEL 3 ONLY' }], XMAS ? [{ u: COAL, tag: 'HIDES IN THE PRESENTS' }] : []);
+    [{ u: JACKPOT_DROP, tag: 'PERK WHEEL LEVEL 3 ONLY' }], XMAS ? [...TRICKS, HEART].map(u => ({ u, tag: u === HEART ? 'A RARE SURPRISE' : 'HIDES IN THE PRESENTS' })) : []);
 const CAT_PER = 10, CAT_K = 0.7;
 let catPage = 0;
 const catPages = () => Math.ceil(CATALOG.length / CAT_PER);
