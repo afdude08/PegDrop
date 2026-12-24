@@ -261,7 +261,44 @@ const upgradeById = Object.fromEntries(UPGRADES.concat(WHEEL).map(u => [u.id, u]
 // Golden Stack became Second Life (renamed Second Chance, user 2026-12-12), and Gem Refill was added as a 9th wedge (user, 2026-12-12). Golden Stack stays on the Perk Wheel.
 // One Clone Storm wedge, not two (user, 2026-12-14: clone walls came up too often), so the wheel has 8 wedges.
 // +5 Chips took the Mega Bonanza wedge (user, 2026-12-17); a once-per-run prize that's been won still turns into a Mega Bonanza.
-const DM_WHEEL = ['chips5', 'cloneStorm', 'jackpotPocket', 'gemRefill', 'secondLife', 'midasTrio', 'bigBoard', 'multSurge'].map(id => upgradeById[id]);
+// A new wheel every day at midnight, by the player's own clock (user, 2026-12-24: more prizes, fewer Second Chances). Seven prizes
+// drawn from DAILY, none of them on yesterday's wheel, plus a half wedge for Second Chance. Everyone gets the same wheel on the
+// same date. A once-per-run prize already won, or a Second Chance still unused, gives its wedge to one of the day's spares.
+const DAILY = Object.fromEntries([
+  ...['chips5', 'cloneStorm', 'jackpotPocket', 'gemRefill', 'midasTrio', 'bigBoard', 'multSurge', 'megaBonanza', 'goldenStack', 'warpPockets3'].map(id => upgradeById[id]),
+  { ...upgradeById.clonePegs3, wheel: '3 CLONE|PEGS' },
+  { ...upgradeById.goldRush, r: 5, wheel: 'GOLD|RUSH' },
+  { ...upgradeById.bouncyWalls, r: 5, wheel: 'BOUNCY|WALLS' },
+  { ...upgradeById.doubleSlot, r: 5, wheel: '3 DOUBLE|POCKETS', name: '3 Double Pockets', desc: 'Three Double Pockets to place. Each one doubles all a pocket pays.', count: 3 },
+  { ...upgradeById.multPocket, r: 5, wheel: '2 MULTIPLIER|POCKETS', name: '2 Multiplier Pockets', desc: 'Place two. The first 10 chips a round in each add +2 to the round multiplier.', count: 2 },
+  { ...upgradeById.chargingChip, r: 5, wheel: '2 CHARGING|CHIPS', name: '2 Charging Chips', desc: 'Two chips at the bottom of your stack that gain value with every peg bounce.', twice: true },
+  ...(XMAS ? [{ ...upgradeById.santaSleigh, r: 5, wheel: "SANTA'S|SLEIGH" },
+    { ...upgradeById.starPeg, r: 5, wheel: '3 STAR|PEGS', name: '3 Star Pegs', desc: 'Three trees to place. A chip that touches one pays double in its pocket.', count: 3 },
+    { ...upgradeById.presentPeg, r: 5, wheel: '3 PRESENT|PEGS', name: '3 Present Pegs', desc: 'Three presents to place. Each unwraps cash, a chip, a clone or x2 every round.', count: 3 }] : []),
+].map(u => [u.id, u]));
+const DAILY_IDS = ['chips5', 'cloneStorm', 'jackpotPocket', 'gemRefill', 'midasTrio', 'bigBoard', 'multSurge', 'megaBonanza', 'goldenStack', 'warpPockets3',
+  'clonePegs3', 'goldRush', 'bouncyWalls', 'doubleSlot', 'multPocket', 'chargingChip'], DAILY_XMAS = ['santaSleigh', 'starPeg', 'presentPeg'];
+const dayNum = (d = new Date()) => Math.round(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 864e5);
+const DAY_ONE = Math.round(Date.UTC(2026, 11, 23) / 864e5);
+function dailyIds(n) {   // every prize that isn't on the day before's wheel, shuffled by the date: the first 7 go on, the rest are spares
+  let list = [];
+  for (let d = Math.min(n, DAY_ONE); d <= n; d++) {
+    const x = new Date(d * 864e5), prev = list.slice(0, 7), xmas = x.getUTCMonth() === 11 && x.getUTCDate() >= 24 && x.getUTCDate() <= 26;
+    list = DAILY_IDS.concat(xmas ? DAILY_XMAS : []).filter(id => !prev.includes(id));
+    let seed = d * 2654435761 >>> 0;
+    const rnd = () => { seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+    for (let i = list.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [list[i], list[j]] = [list[j], list[i]]; }
+  }
+  return list;
+}
+const ONCE = ['jackpotPocket', 'bigBoard', 'multSurge'];
+function dmWheel() {
+  const ok = id => DAILY[id] && !(ONCE.includes(id) && taken[id]), all = dailyIds(dayNum()), spare = all.slice(7).filter(ok);
+  const next = () => DAILY[spare.shift()] || upgradeById.megaBonanza;
+  const list = all.slice(0, 7).map(id => ok(id) ? DAILY[id] : next());
+  list.splice(4, 0, secondLives > 0 ? next() : upgradeById.secondLife);
+  return list;
+}
 // Perk Wheel (user, 2026-12-10): after a cleared round you can spin this instead of picking a card.
 // Good prizes, but one wedge is the Point Stealer: a random pocket turns red for the next round and
 // takes its amount away from your score instead of paying it.
@@ -313,8 +350,14 @@ let state = 'title';   // title | upgrade | wheel | place | play | over | news
 // 'YYYY-MM-DD' + letter form. With no saved id, or nothing newer than it, the newest update shows, so the box is never empty.
 // The box scrolls (user, 2026-12-12): mouse wheel, the scroll bar on the right (drag it or click the track), arrow keys.
 // What goes in it (user, 2026-12-12): new features and bug fixes only, never looks-only (cosmetic) changes.
-const NEWS_ID = XMAS ? '2026-12-24e' : '2026-12-17c';   // the Christmas lines only show while Christmas is on
+const NEWS_ID = '2026-12-24f';   // the Christmas lines only show while Christmas is on
 const NEWS_ALL = [
+  ...(XMAS ? [['THE GRINCH JOINS THE DEATH MATCH', 'Once every four rounds he turns up with one of his tricks as the round starts. A Grinch Trap still catches him.', '2026-12-24f']] : []),
+  ...(XMAS ? [["SANTA'S WARP BALLS", 'A Warp Ball now turns the pocket it lands in into a Warp Pocket until the round ends.', '2026-12-24f']] : []),
+  ['DEATH MATCH CONTINUES COST MORE', 'The first one is still 50 gems, then each one costs 50 more: 100, 150 and so on. It starts over in every new game.', '2026-12-24f'],
+  ['A NEW PRIZE WHEEL EVERY DAY', 'The Death Match wheel gets all new prizes at midnight, and Second Chance comes up less often.', '2026-12-24f'],
+  ['TRAFFIC JAMS FIXED', 'Chips that pile up between walls now slip free by themselves instead of getting stuck.', '2026-12-24f'],
+  ['CLONE WALL ENDS FIXED', 'A chip that hits the peg at either end of a clone wall is now cloned too, not just knocked away.', '2026-12-24f'],
   ...(XMAS ? [
     ['GRINCH TRAP', 'New in the Gem Shop: it catches the first dirty trick you open each game, and you get three new presents.', '2026-12-24e'],
     ['THE GRINCH STOLE YOUR SCORES', 'His name is on your leaderboard! Every new level you clear wins a score back, and the rest return on December 27.', '2026-12-24d'],
@@ -577,9 +620,11 @@ function goalFor(r) {
 // It's the real goal up to level 4; from level 5 the real goals pull ahead, so the upgrades stop keeping up and the
 // later levels get harder (user, 2026-12-14: sizing them by the real goal made faster goals pointless).
 const upgradeBase = r => r <= 4 ? goalFor(r) : tidy3(200000 * Math.pow(GOAL_UP[0], r - 4));
-// Death Match continues (user, 2026-12-12): 50 gems each, or free with a Second Chance from the wheel
+// Death Match continues: 50 gems, then 50 more every time you pay in the same game (user, 2026-12-24: a flat 50 was far too
+// cheap, a run could go on forever), or free with a Second Chance from the wheel, which doesn't raise the price
 const DM_CONTINUE = 50;
-const continueCost = () => inDeathMatch(level) ? (secondLives > 0 ? 0 : DM_CONTINUE) : 5 * Math.pow(2, continues);
+let dmPaid = 0;
+const continueCost = () => inDeathMatch(level) ? (secondLives > 0 ? 0 : DM_CONTINUE * (dmPaid + 1)) : 5 * Math.pow(2, continues);
 function makeSlots() { return BASE_VALUES.map(v => ({ base: v, v, boost: 0, bonus: 0, dbl: 0, warp: 0, warpUsed: 0, multP: 0, multUsed: 0, flash: 0, lit: false, litFlash: 0 })); }
 // Pocket lights: a chip landing in a pocket lights it; once all 9 are lit, every pocket pays double for the
 // rest of the round and the lights go out to be lit again (x2, x4, x8...). Back to x1 at the next round.
@@ -614,7 +659,7 @@ function newRun() {
   slots = makeSlots();
   level = 1; total = 0; chipsPerLevel = START_CHIPS + perk('chip'); goldCount = GOLD_START + perk('gold');
   runId = Date.now(); runName = playerName; runEntry = null; usedFree = freePlay; overRank = -1;
-  taken = {}; jpUsed = false; specials = perk('golden') ? ['golden'] : []; lastPick = null; multBonus = 1; wheel = null; runBestDrop = 0; newBest = false; lastScore = 0; lastGoal = 0; continues = 0; gemsEarned = 0; secondLives = 0; dmWheelNext = false;
+  taken = {}; jpUsed = false; specials = perk('golden') ? ['golden'] : []; lastPick = null; multBonus = 1; wheel = null; runBestDrop = 0; newBest = false; lastScore = 0; lastGoal = 0; continues = 0; dmPaid = 0; gemsEarned = 0; secondLives = 0; dmWheelNext = false;
   // Starting kit (user, 2026-12-17; guide walls taken out the same day): every run rolls 1 or 2 clone walls and 1 or 2 clone pegs
   // (3 clone pegs about 1 run in 10), and the player places each one before round 1 (see START_KIT, applyUpgrade).
   const two = () => Math.random() < 0.5 ? 1 : 2;
@@ -704,6 +749,7 @@ function openShop() {
 }
 
 function startLevel() {
+  clearSantaWarps();
   goal = goalNow(level);
   roundScore = 0; goalHit = false; chipsDropped = 0; roundMult = lvlOf(level) * multBonus;   // the base multiplier is the level number (x5 for each Multiplier Surge)
   stack = Array(chipsPerLevel).fill('normal').concat(specials);
@@ -713,7 +759,7 @@ function startLevel() {
   chips = []; popups = [];
   for (const p of pegs) if (p.base === 'normal') p.type = 'normal';
   for (const p of pegs) p.opened = false;   // new presents every round
-  if (XMAS) layTrick();
+  dmSays = null; if (XMAS) { if (inDeathMatch(level)) dmGrinch(); layTrick(); }
   sleigh = sleighs ? { t: 0, sung: false, drops: Array.from({ length: 3 * sleighs }, () => L + BR + Math.random() * (R - L - 2 * BR)).sort((a, b) => a - b) } : null;
   rearm();
   state = 'play';
@@ -729,6 +775,7 @@ function startLevel() {
     roundScore += heartCash; total += heartCash; if (roundScore >= goal) goalHit = true;
     banner = { text: 'THANK YOU, GRINCH!', sub: `${money(heartCash)} is already in`, t: 0, color: HEART_RAR.color }; heartCash = 0;
   }
+  if (dmSays) banner = { ...dmSays, t: 0 };
   sfx.level();
 }
 
@@ -936,12 +983,18 @@ function giftHit(b, p) {   // a gift ball hits a peg, before the peg does its ow
   }
 }
 function giftGold(b, p) { b.power--; santaPeg(p, 'gold'); giftPop(p, 'GOLD PEG!', C.gold); sfx.star(); }   // after the hit, so the peg stays gold for the next ball
-function giftWarp(b) {   // its pocket has paid: back to the top, with +1 on the round multiplier
+// Its pocket has paid, then turns into a Warp Pocket until the round ends (user, 2026-12-24), three of Santa's at most. The ball
+// takes the first of its 5 warps: back to the top, with +1 on the round multiplier
+const SANTA_WARPS = 3;
+function clearSantaWarps() { for (const s of slots) if (s.santaWarp) { s.santaWarp = false; s.warp = Math.max(0, s.warp - 1); } }
+function giftWarp(b) {
+  const s = slots[b.lane], opens = !s.warp && !s.steal && !s.robbed && slots.filter(q => q.santaWarp).length < SANTA_WARPS;
+  if (opens) { s.santaWarp = true; s.warp = 1; s.warpUsed = 1; s.flash = 1; }
   b.power = 0; roundMult += 1;
   const c = makeChip(L + BR + Math.random() * (R - L - 2 * BR), DROP_Y, 'normal');
   Object.assign(c, { mult: b.mult, star: b.star, midas: b.midas, golden: b.golden, gift: 'warp', power: 0, color: b.color }); chips.push(c);
   burst(b.x, b.y, C.violet, 30, 420); burst(c.x, c.y, C.violet, 20, 300);
-  popups.push({ x: L + (b.lane + 0.5) * SLOT_W, y: DIV_TOP - 30, text: `WARP BALL!  ROUND ${times(roundMult)}`, color: C.violet, size: 34, t: 0 }); sfx.warp();
+  popups.push({ x: L + (b.lane + 0.5) * SLOT_W, y: DIV_TOP - 30, text: opens ? 'WARP POCKET THIS ROUND!' : `WARP BALL!  ROUND ${times(roundMult)}`, color: C.violet, size: 34, t: 0 }); sfx.warp();
 }
 function drawFlake(x, y, r) {
   ctx.lineCap = 'round'; for (const [w, col] of [[4.5, 'rgba(6,18,31,0.85)'], [2, '#ffffff']]) { ctx.lineWidth = w; ctx.strokeStyle = col; ctx.beginPath(); for (let i = 0; i < 3; i++) { const a = i * Math.PI / 3 + 0.5; ctx.moveTo(x - Math.cos(a) * r, y - Math.sin(a) * r); ctx.lineTo(x + Math.cos(a) * r, y + Math.sin(a) * r); } ctx.stroke(); } ctx.lineCap = 'butt';
@@ -973,7 +1026,14 @@ function tick(row, vn) { if (time - lastTick > 0.03) { lastTick = time; sfx.peg(
 // comes back to the wall after leaving it is cloned again, and so are the wall's own clones if they come back.
 // (Still waits while the chip rolls along it, so one landing is one clone.)
 const WALL_AGAIN = 0.3;   // seconds off the wall before it clones that chip again
-function cloneFrom(b, src) {
+// The pegs at its two ends count as part of the wall (user's friend, 2026-12-24: about half the balls only touched an end
+// peg, so they were knocked away with no clone). A pink peg there already clones by itself, and a frozen peg does nothing.
+function wallEndHit(b, p) {
+  if (p.type === 'pink' || p.ice) return;
+  const s = sticks.find(w => w.kind === 'clone' && (w.hole.a === p || w.hole.b === p));
+  if (s) cloneFrom(b, s, true);
+}
+function cloneFrom(b, src, end = false) {   // end: it hit an end peg of the wall, so the clone goes the other way round the peg
   const wall = src.x1 !== undefined;
   if (wall) {
     const last = b.wallSeen.get(src); b.wallSeen.set(src, time);
@@ -985,7 +1045,7 @@ function cloneFrom(b, src) {
   const c = makeChip(b.x, b.y, b.kind);
   Object.assign(c, { color: b.gift && !b.midas ? CHIP_COLORS[0] : b.color, golden: b.golden, midas: b.midas, star: b.star, charging: b.charging, charge: b.charge, mult: b.mult, age: b.age, clonedBy: new Set(b.clonedBy), wallSeen: new Map(b.wallSeen) });
   if (wall) c.wallSeen.set(src, time);   // the clone starts off the wall, so it isn't cloned again straight away
-  if (src.x1 !== undefined) {
+  if (wall && !end) {
     // A pink wall: the clone appears on the far side of the wall, moving away from it
     const dx = src.x2 - src.x1, dy = src.y2 - src.y1, len = Math.hypot(dx, dy);
     let t = ((b.x - src.x1) * dx + (b.y - src.y1) * dy) / (len * len);
@@ -1011,6 +1071,7 @@ function cloneFrom(b, src) {
   return true;
 }
 
+const JAM_SECONDS = 1.2;
 function stepChip(b, dt) {
   b.age += dt;
   // A landed chip that reaches the pocket floor rolls down the pocket's front and off the bottom of the board
@@ -1034,14 +1095,14 @@ function stepChip(b, dt) {
   if (sp > MAXV) { b.vx *= MAXV / sp; b.vy *= MAXV / sp; }
   b.x += b.vx * dt; b.y += b.vy * dt;
   b.spin *= 0.995;
-  const lively = b.age < BOUNCY_SECONDS;
+  const lively = b.age < BOUNCY_SECONDS && !(b.slip > 0);
 
   for (const t of teeth) toothCollide(b, t);
   for (const p of pegs) {
     if (p.removed || p.wall) continue;
     const bouncy = p.type === 'bouncy' && lively && !p.ice;
     const vn = collide(b, p.x, p.y, p.r, bouncy ? 1.05 : REST, bouncy ? 650 : 0);
-    if (vn > 0 && !b.landed) onPegHit(p, b, vn);
+    if (vn > 0 && !b.landed) { const iced = p.ice; onPegHit(p, b, vn); if (!iced) wallEndHit(b, p); }
   }
   if (!(b.ghost > 0)) for (const s of sticks) {
     const reach = s.half + BR + SR;
@@ -1083,6 +1144,13 @@ function stepChip(b, dt) {
   // A chip that stops making progress down the board (balanced on a peg, or wedged
   // between a peg and a wall) gets kicked; if it is still stuck, it slips through walls briefly.
   if (b.ghost > 0) b.ghost -= dt;
+  if (b.slip > 0) b.slip -= dt;
+  // Traffic jams (user, 2026-12-24: balls piled up between tall walls in the Death Match): a chip that hasn't got a row
+  // further down the board for a while slips through the walls and the other chips for a moment
+  if (!b.landed) {
+    if (b.deep === undefined || b.y > b.deep + ROW_H) { b.deep = b.y; b.deepAt = b.age; }
+    else if (b.age - b.deepAt > JAM_SECONDS) { b.slip = b.ghost = 0.5; b.deepAt = b.age; b.vy = Math.max(b.vy, 120); }
+  }
   if (!b.landed) {
     b.still += dt;
     if (b.still >= 0.7) {
@@ -1099,6 +1167,7 @@ function stepChip(b, dt) {
 function chipCollisions() {
   for (let i = 0; i < chips.length; i++) for (let j = i + 1; j < chips.length; j++) {
     const a = chips[i], b = chips[j];
+    if (a.slip > 0 || b.slip > 0) continue;   // slipping out of a jam
     if (a.faceX0 != null || b.faceX0 != null) continue;   // chips rolling off the board don't push the others
     const dx = b.x - a.x, dy = b.y - a.y, d2 = dx * dx + dy * dy, min = BR * 2;
     if (d2 >= min * min) continue;
@@ -1133,7 +1202,7 @@ function landPay(b) {
     const mid = (NSLOT - 1) / 2, midL = L + mid * SLOT_W, midR = midL + SLOT_W;
     const [x0, x1] = b.lane < mid ? [midR, R - BR] : b.lane > mid ? [L + BR, midL] : [L + BR, R - BR];
     b.x = x0 + Math.random() * (x1 - x0); b.y = DROP_Y; b.vx = (Math.random() - 0.5) * 60; b.vy = 0;
-    b.lane = -1; b.trail = []; b.still = 0; b.chkY = b.y;
+    b.lane = -1; b.trail = []; b.still = 0; b.chkY = b.y; b.deep = undefined;
     burst(b.x, b.y, C.violet, 20, 300);
     popups.push({ x: cx, y: DIV_TOP - 30, text: `WARP${s.warp > 1 ? ' +' + s.warp : '!'}  ROUND ${times(roundMult)}`, color: C.violet, size: 38, t: 0 });
     sfx.warp();
@@ -1453,7 +1522,7 @@ function applyUpgrade(u, target) {
     case 'extraChips2': chipsPerLevel += 2; break;
     case 'extraChips3': chipsPerLevel += 3; break;
     case 'goldenChip': specials.push('golden'); break;
-    case 'chargingChip': specials.push('charging'); break;
+    case 'chargingChip': specials.push('charging'); if (u.twice) specials.push('charging'); break;
     case 'santaSleigh': sleighs++; break;
     case 'chips5': chipsPerLevel += 5; break;
     case 'goldenStack': specials.push('golden', 'golden'); break;
@@ -1492,7 +1561,7 @@ function applyUpgrade(u, target) {
   if (stolen) {
     banner = { text: 'POINT STEALER!', sub: `Each chip in the red pocket takes ${money(stealAmt(stolen))} this round (${STEAL_SHARE[Math.min(3, stolen.steal) - 1] * 100}% of the goal${perk('shield') ? ', halved by your shield' : ''})`, t: 0, color: STEAL_RED };
     sfx.bust();
-  } else if (banner) { banner.pick = cardName(u); banner.won = !!u.fromWheel; banner.t = 0; }
+  } else if (banner) { if (dmSays) banner = { ...dmSays }; banner.pick = cardName(u); banner.won = !!u.fromWheel; banner.t = 0; }
 }
 function removable(p) { return p.base === 'normal' && !p.removed && !sticks.some(s => s.hole.a === p || s.hole.b === p); }
 function placeTargets() {
@@ -1762,7 +1831,7 @@ function refreshHover() {
 function endLevel() {
   lastScore = roundScore; lastGoal = goal;
   if (goalHit || roundScore >= goal) {   // a goal once reached stays reached, even if the Point Stealer takes some back
-    for (const sl of slots) sl.steal = false; clearTricks();
+    for (const sl of slots) sl.steal = false; clearSantaWarps(); clearTricks();
     gemsEarned = inDeathMatch(level) ? 0 : lvlOf(level); if (gemsEarned) addGems(gemsEarned);   // gems: the level number for every cleared round, kept between runs; none in the Death Match (user, 2026-12-12)
     if (rndOf(level) === 4 && !inDeathMatch(level)) winScoreBack(lvlOf(level));
     level++;
@@ -1793,7 +1862,7 @@ function continueRun() {
   if (state !== 'over' || !canContinue()) return;
   const cost = continueCost();
   if (inDeathMatch(level) && secondLives > 0) secondLives--;
-  else if (cost) addGems(-cost);
+  else if (cost) { addGems(-cost); if (inDeathMatch(level)) dmPaid++; }
   continues++;
   stack = fullStack(); chipsLeft = stack.length; for (const p of pegs) p.nap = null;   // a chip the Grinch stole is in the full stack again
   chips = []; state = 'play'; lastDrop = time;
@@ -1995,14 +2064,14 @@ function drawJackpot() {
 
 // ---------- Death Match prize wheel ----------
 // 8 wedges, wedge i centred at angle rot + i*WSEG from the pointer at the top
-const WSEG = Math.PI * 2 / DM_WHEEL.length;
+const WSEG = Math.PI * 2 / 8;
 // Wedge sizes: on the Perk Wheel the clone and Warp wedges are half as wide, so half as likely
 // (user, 2026-12-10: they came up too often). The Death Match wheel keeps equal wedges, apart from Midas Trio.
 const HALF_WEDGES = ['clonePegs3', 'cloneStorm', 'warpPocket'];
 // Midas Trio is a half wedge on both wheels (user, 2026-12-17: it came up too often)
 function wheelGeo() {
   // Mega Bonanza is a half wedge on the Perk Wheel too (user, 2026-12-17: it came up too often; not in the update box)
-  const ws = wheel.list.map(u => u.id === 'midasTrio' || (wheel.perk && (HALF_WEDGES.includes(u.id) || u.id === 'megaBonanza')) ? 0.5 : 1);
+  const ws = wheel.list.map(u => u.id === 'midasTrio' || u.id === 'secondLife' || (wheel.perk && (HALF_WEDGES.includes(u.id) || u.id === 'megaBonanza')) ? 0.5 : 1);
   const sum = ws.reduce((a, b) => a + b, 0), out = [];
   let a = 0;
   for (const w of ws) { const size = Math.PI * 2 * w / sum; out.push({ c: a + size / 2, size, w: w / sum }); a += size; }
@@ -2017,8 +2086,7 @@ function wedgeAt(rot) {
 function openWheel() {
   rearm(); state = 'wheel';
   wheel = { rot: Math.random() * Math.PI * 2, spinning: false, result: -1, lastSeg: 0, first: level === LAST_ROUND + 1,
-    // Jackpot Pocket is once per run (its x5 stacked without end): after that its wedge is a second Mega Bonanza
-    list: DM_WHEEL.map(oncePerRun) };
+    list: dmWheel() };
 }
 function wheelAction() {
   if (!wheel) return;
@@ -3293,6 +3361,19 @@ function takeTrick(u) {
 }
 function clearTricks() { trick = null; for (const p of pegs) { p.coal = false; p.nap = null; p.ice = 0; } for (const s of slots || []) s.robbed = 0; }
 const trickPegs = (r0, r1) => shuffle(playPegs.filter(p => p.type === 'normal' && !p.removed && !p.santa && p.row >= r0 && p.row <= r1));
+// The Death Match has no presents to hide in (user, 2026-12-24: he never showed up there), so in one random round of every four he
+// just turns up as the round starts. The Grinch Trap catches him here too, and a change of heart is cash only.
+let dmSays = null;   // his banner for this round; the wheel's prize goes on top of it
+function dmGrinch() {
+  const n = level - LAST_ROUND - 1, key = 'dm' + Math.floor(n / 4);
+  if (coalAt[key] === undefined) coalAt[key] = (Math.random() * 4) | 0;
+  if (n % 4 !== coalAt[key]) return;
+  if (Math.random() < HEART_ODDS) { heartCash += heartAmt(); grinTook = 0; dmSays = { text: 'THANK YOU, GRINCH!', sub: `He had a change of heart: ${money(heartCash)} is already in`, color: HEART_RAR.color }; return; }
+  if (trapSet()) { trapUsed = true; dmSays = { text: 'YOU CAUGHT THE GRINCH!', sub: 'Your Grinch Trap cancelled his trick', color: '#ffe9a0' }; sfx.trap(); return; }
+  const list = TRICKS.filter(u => u !== lastTrick); trickNext = lastTrick = list[(Math.random() * list.length) | 0];
+  dmSays = { text: 'THE GRINCH IS HERE!', sub: TRICK_SAYS[trickNext.id], color: '#8fd14a' };
+  grin = { x: CX, y: 300, t: -0.9, k: 1.1, amt: 0 }; sfx.grinch(7);
+}
 function layTrick() {   // from startLevel, once the stack is ready
   clearTricks(); let u = trickNext; trickNext = null; if (!u) return;
   if (u === CHIPNAP && stack.length < 2) u = COAL;
@@ -3834,9 +3915,16 @@ function drawWheel() {
     fitText(`LEVEL ${wheel.lvl + 1}:  ${sub}${!wheel.spinning && wheel.result < 0 ? '  Pick a level on the right, then spin.' : ''}`, CX, 180, 30, W - 160, '#ffffff', 'center', '600');
   } else {
     text('DEATH MATCH', CX, 100, 96, C.pink, 'center', '900', 34);
-    fitText(first ? `All 10 levels cleared!  Spin for a legendary prize. Each round, beat your last round by a quarter. No gems here, and a continue costs 50.`
+    fitText(first ? `All 10 levels cleared!  Spin for a legendary prize. Each round, beat your last round by a quarter. No gems here, and a continue costs ${DM_CONTINUE * (dmPaid + 1)}.`
                   : `${lvlName(level - 1)} cleared with ${money(lastScore)}  ·  next goal ${money(goalNow(level))} (beat your last round by a quarter)  ·  spin for a prize`,
       CX, 180, 30, W - 160, '#ffffff', 'center', '600');
+  }
+  if (!pk) {   // it changes at midnight
+    const n = new Date(), left = Math.max(1, Math.ceil((new Date(n.getFullYear(), n.getMonth(), n.getDate() + 1) - n) / 6e4)), h = Math.floor(left / 60), bx = 96, bw = 400;
+    rrect(bx, 300, bw, 136, 22); ctx.fillStyle = XMAS ? '#0d4429' : '#0c3442'; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = C.gold; ctx.stroke();
+    if (XMAS) { candyStroke(6, XC.red, 16); snowCap(bx + 16, 299, bw - 32, 9); }
+    text("TODAY'S WHEEL", bx + bw / 2, 342, 32, C.gold, 'center', '900'); text('All new prizes at midnight', bx + bw / 2, 379, 23, '#ffffff', 'center', '700');
+    text(h ? `${h} h ${left % 60} min to go` : `${left} min to go`, bx + bw / 2, 410, 21, 'rgba(255,255,255,0.75)', 'center', '600');
   }
   // wheel
   ctx.save(); ctx.translate(wx, wy);
@@ -4089,7 +4177,8 @@ function drawShop() {
 // ---------- All the cards (user, 2026-12-10): every card as it looks, 10 to a page ----------
 const onPerk = id => PERK_LEVELS.some(l => l.some(p => p.id === id));
 const CATALOG = UPGRADES.filter(u => !RESTING.has(u.id) || onPerk(u.id)).sort((a, b) => a.r - b.r).map(u => ({ u, tag: u.xmas ? 'UNTIL DECEMBER 26' : RESTING.has(u.id) ? 'PERK WHEEL ONLY' : onPerk(u.id) ? 'ALSO ON THE PERK WHEEL' : '' }))
-  .concat(WHEEL.map(u => ({ u, tag: u.id === 'warpPockets3' ? 'PERK WHEEL LEVEL 3 ONLY' : u.id === 'megaBonanza' ? 'DEATH MATCH + PERK WHEEL' : !DM_WHEEL.includes(u) ? 'PERK WHEEL ONLY' : onPerk(u.id) ? 'DEATH MATCH + PERK WHEEL' : 'DEATH MATCH WHEEL ONLY' })),
+  .concat(WHEEL.map(u => ({ u, tag: onPerk(u.id) ? 'DEATH MATCH + PERK WHEEL' : 'DEATH MATCH WHEEL ONLY' })),
+    Object.values(DAILY).filter(u => u !== upgradeById[u.id] && u.name !== upgradeById[u.id].name).map(u => ({ u, tag: 'DEATH MATCH WHEEL ONLY' })),
     [{ u: JACKPOT_DROP, tag: 'PERK WHEEL LEVEL 3 ONLY' }], XMAS ? [...TRICKS, HEART].map(u => ({ u, tag: u === HEART ? 'A RARE SURPRISE' : 'HIDES IN THE PRESENTS' })) : []);
 const CAT_PER = 10, CAT_K = 0.7;
 let catPage = 0;
@@ -4241,7 +4330,7 @@ const TUT = [
       'Each round has a money goal. Drop your whole stack of chips to reach it.',
       'Reach the goal and you clear the round. Miss it and the game is over.',
       'There are 10 levels of 4 rounds. The goals keep growing, and so does the round multiplier: x1 in level 1, x2 in level 2, and so on.',
-      'After level 10 comes the Death Match: endless rounds that pay no gems, and a continue costs 50 gems.'],
+      'After level 10 comes the Death Match: endless rounds that pay no gems. A continue costs 50 gems, then 50 more each time.'],
     art(x, y) {
       box(x - 230, y - 120, 460, 230, 'LEVEL 1 · ROUND 1 GOAL', XMAS ? XC.frost : C.gold);
       text('$25,000', x, y - 40, 60, '#ffffff', 'center', '900', 14);
