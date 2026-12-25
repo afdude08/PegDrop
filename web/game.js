@@ -350,8 +350,9 @@ let state = 'title';   // title | upgrade | wheel | place | play | over | news
 // 'YYYY-MM-DD' + letter form. With no saved id, or nothing newer than it, the newest update shows, so the box is never empty.
 // The box scrolls (user, 2026-12-12): mouse wheel, the scroll bar on the right (drag it or click the track), arrow keys.
 // What goes in it (user, 2026-12-12): new features and bug fixes only, never looks-only (cosmetic) changes.
-const NEWS_ID = XMAS ? '2026-12-24i' : '2026-12-24f';   // f: the newest one with lines for every day;   // the Christmas lines only show while Christmas is on
+const NEWS_ID = '2026-12-25';   // an update with only Christmas lines needs a second id for normal days, or What's New is empty then; the Christmas lines only show while Christmas is on
 const NEWS_ALL = [
+  ['CLONE WALLS SIDE BY SIDE FIXED', 'When two clone walls shared a peg, only one of them worked there. Now both do.', '2026-12-25'],
   ...(XMAS ? [['NEW GRINCH CARDS', 'Six more in All the Cards. Watch out: Soot Wall can hide in your presents too!', '2026-12-24i']] : []),
   ...(XMAS ? [["THE GRINCH'S SLEIGH", 'He follows Santa in the Death Match and drops coal, soot, ice and thief balls from the other side.', '2026-12-24h']] : []),
   ...(XMAS ? [['CHRISTMAS DAY SONGS', 'From midnight the pegs play O Holy Night, and We Wish You a Merry Christmas in the Death Match.', '2026-12-24g']] : []),
@@ -1035,8 +1036,8 @@ const WALL_AGAIN = 0.3;   // seconds off the wall before it clones that chip aga
 // peg, so they were knocked away with no clone). A pink peg there already clones by itself, and a frozen peg does nothing.
 function wallEndHit(b, p) {
   if (p.type === 'pink' || p.ice || p.coal || b.grinch) return;
-  const s = sticks.find(w => w.kind === 'clone' && !w.soot && (w.hole.a === p || w.hole.b === p));
-  if (s) cloneFrom(b, s, true);
+  // two clone walls can share this peg: the next one gets its turn when the first has already cloned this chip (user, 2026-12-25)
+  for (const w of sticks) if (w.kind === 'clone' && !w.soot && (w.hole.a === p || w.hole.b === p) && cloneFrom(b, w, true)) return;
 }
 function cloneFrom(b, src, end = false) {   // end: it hit an end peg of the wall, so the clone goes the other way round the peg
   const wall = src.x1 !== undefined;
@@ -3158,7 +3159,7 @@ function keyRows() {
   if (has('star')) rows.push(['star', 'x2 in the pocket']);
   if (playPegs.some(p => p.coal)) rows.push(['coal', 'pocket taken away']);
   if (sticks.some(w => w.soot)) rows.push(['w:soot', 'pocket taken away']);
-  if (slots.some(q => q.stolen)) rows.push(['loot', 'pays the Grinch']);
+  if (slots.some(q => q.stolen)) rows.push(['loot', 'takes your points']);
   { const r = slots.find(q => q.robbed); if (r) rows.push(['loot', r.robbed > 1 ? 'hit him 2 times' : 'hit him once more']); }
   if (playPegs.some(p => p.nap)) rows.push(['nap', 'your stolen chip']);
   if (playPegs.some(p => p.ice)) rows.push(['ice', '2 hits to thaw']);
@@ -3378,11 +3379,11 @@ const HEART = { id: 'bigHeart', r: 0, name: 'A Change of Heart', desc: 'He gives
 // in the Death Match, on his walk and from his sleigh.
 const SOOTW = { id: 'sootWall', r: 0, name: 'Soot Wall', desc: 'One of your walls turns to soot. Chips that hit it go black and lose points.' };
 const DM_TRICKS = [
-  { id: 'stolenPocket', r: 0, name: 'Stolen Pocket', desc: 'He takes a pocket for the round. Chips that land there pay him, not you.' },
+  { id: 'stolenPocket', r: 0, name: 'Stolen Pocket', desc: 'He takes a pocket for the round. Chips that land there take money off your score.' },
   { id: 'coalBall', r: 0, name: 'Coal Ball', desc: 'Dropped from his sleigh. The first peg it hits turns to coal.' },
   { id: 'sootBall', r: 0, name: 'Soot Ball', desc: 'Dropped from his sleigh. The first wall it hits turns to soot.' },
   { id: 'iceBall', r: 0, name: 'Ice Ball', desc: 'Dropped from his sleigh. Freezes the first peg it hits and two beside it.' },
-  { id: 'thiefBall', r: 0, name: 'Thief Ball', desc: 'Dropped from his sleigh. Steals the pocket it lands in.' }];
+  { id: 'thiefBall', r: 0, name: 'Thief Ball', desc: 'From his sleigh. Steals the pocket it lands in, so it costs you points.' }];
 const TRICKS = [COAL, PICKPOCKET, CHIPNAP, GSLEIGH, SOOTW], HEART_ODDS = 0.15;
 const isTrick = u => u === HEART || TRICKS.includes(u);
 let trickNext = null, trick = null, lastTrick = null, coalAt = {}, grin = null;   // coalAt: the one round he shows up in, per level; trickNext: for the coming round; trick: this round's; grin: he pops up to laugh
@@ -3427,7 +3428,7 @@ function dmGrinch() {
     for (const q of mine.concat(plain)) if (trick.aims.length < HIS_BALLS && trick.aims.every(o => Math.hypot(o.x - q.x, o.y - q.y) > 100)) trick.aims.push(q);
     trick.aims.sort((q, o) => q.x - o.x);
   }
-  dmSays = { text: 'THE GRINCH IS HERE!', sub: pocket ? 'He is stealing a pocket! Chips that land there pay him' : 'Coal and soot turn your chips black this round', color: '#8fd14a' };
+  dmSays = { text: 'THE GRINCH IS HERE!', sub: pocket ? 'He is stealing a pocket! Chips that land there cost you points' : 'Coal and soot turn chips black, and black chips cost you points', color: '#8fd14a' };
   sfx.grinch(7);
 }
 function stepStroll(dt) {
