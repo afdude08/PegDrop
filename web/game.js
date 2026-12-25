@@ -350,8 +350,11 @@ let state = 'title';   // title | upgrade | wheel | place | play | over | news
 // 'YYYY-MM-DD' + letter form. With no saved id, or nothing newer than it, the newest update shows, so the box is never empty.
 // The box scrolls (user, 2026-12-12): mouse wheel, the scroll bar on the right (drag it or click the track), arrow keys.
 // What goes in it (user, 2026-12-12): new features and bug fixes only, never looks-only (cosmetic) changes.
-const NEWS_ID = '2026-12-25';   // an update with only Christmas lines needs a second id for normal days, or What's New is empty then; the Christmas lines only show while Christmas is on
+const NEWS_ID = XMAS ? '2026-12-25b' : '2026-12-25';   // an update with only Christmas lines needs a second id for normal days, or What's New is empty then; the Christmas lines only show while Christmas is on
 const NEWS_ALL = [
+  ...(XMAS ? [['MORE GRINCH IN THE FIRST 10 ROUNDS', 'From round 2 to round 10 he comes out every round and plays a dirty trick on your board.', '2026-12-25b']] : []),
+  ...(XMAS ? [['THE GRINCH TRAP PAYS OFF', 'Catch the Grinch and his present turns into a good card, 3 stars or better, instead of three new presents.', '2026-12-25b']] : []),
+  ...(XMAS ? [['THREE PRESENTS A ROUND', 'Extra Present has one level now: open all three, keep the last. A second one is refunded.', '2026-12-25b']] : []),
   ['CLONE WALLS SIDE BY SIDE FIXED', 'When two clone walls shared a peg, only one of them worked there. Now both do.', '2026-12-25'],
   ...(XMAS ? [['NEW GRINCH CARDS', 'Six more in All the Cards. Watch out: Soot Wall can hide in your presents too!', '2026-12-24i']] : []),
   ...(XMAS ? [["THE GRINCH'S SLEIGH", 'He follows Santa in the Death Match and drops coal, soot, ice and thief balls from the other side.', '2026-12-24h']] : []),
@@ -363,10 +366,10 @@ const NEWS_ALL = [
   ['TRAFFIC JAMS FIXED', 'Chips that pile up between walls now slip free by themselves instead of getting stuck.', '2026-12-24f'],
   ['CLONE WALL ENDS FIXED', 'A chip that hits the peg at either end of a clone wall is now cloned too, not just knocked away.', '2026-12-24f'],
   ...(XMAS ? [
-    ['GRINCH TRAP', 'New in the Gem Shop: it catches the first dirty trick you open each game, and you get three new presents.', '2026-12-24e'],
+    ['GRINCH TRAP', 'New in the Gem Shop: it catches the first dirty trick you open each game.', '2026-12-24e'],
     ['THE GRINCH STOLE YOUR SCORES', 'His name is on your leaderboard! Every new level you clear wins a score back, and the rest return on December 27.', '2026-12-24d'],
     ['THE GRINCH HAS NEW TRICKS', 'He can rob a pocket, hide one of your chips or freeze your pegs. Each one can be beaten.', '2026-12-24c'],
-    ['A CHANGE OF HEART', 'Once in a while the Grinch turns nice: he gives back what he took and lets you open another present.', '2026-12-24c'],
+    ['A CHANGE OF HEART', 'Once in a while the Grinch turns nice: he gives back what he took and still gives you a present.', '2026-12-24c'],
     ['A PRESENT TO START EVERY GAME', 'Open it for a power-up card, rare to legendary, or 25 gems. It takes the place of the starting kit.', '2026-12-24b'],
     ["SANTA'S GIFT BALLS", 'His balls have powers now: clone, gold, star, warp, cracker or Midas. Pegs he changes last all level, and he smashes coal.', '2026-12-24b'],
     ['CHRISTMAS IS HERE', 'Four Christmas cards join the game until the end of December 26. They count on the leaderboard too.', '2026-12-24'],
@@ -477,17 +480,19 @@ const loadJSON = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ||
 const TRAP_COST = 35;
 const SHOP = [
   { id: 'chip', name: 'Extra Chip', desc: 'One more chip in your stack, every round.', costs: [30, 60, 120] },
-  { id: 'reroll', name: XMAS ? 'Extra Present' : 'Extra Reroll', desc: XMAS ? 'Open one more present on every upgrade pick.' : 'One more free NEW CARDS on every upgrade pick.', costs: [20, 50] },
+  { id: 'reroll', name: XMAS ? 'Extra Present' : 'Extra Reroll', desc: XMAS ? 'Open all three presents if you like, and keep the last one.' : 'One more free NEW CARDS on every upgrade pick.', costs: XMAS ? [20] : [20, 50] },
   { id: 'golden', name: 'Golden Start', desc: 'A golden chip in your stack from round 1.', costs: [40] },
   { id: 'gold', name: 'Gold Start', desc: 'One more gold peg on the board on every drop.', costs: [25, 60] },
   { id: 'lucky', name: 'Lucky Cards', desc: XMAS ? 'Better cards in the presents after each round, not the opening one.' : 'Very rare and better cards turn up more often.', costs: [40, 100] },
   // Grinch Trap (user, 2026-12-24), Christmas only: catches the first dirty trick you open in a game (never his Change of Heart) and
-  // deals three new presents. One still owned after Christmas is refunded (see refundTrap).
-  ...(XMAS ? [{ id: 'trap', name: 'Grinch Trap', desc: 'Catches the first dirty trick you open each game, and you pick from three new presents.', costs: [TRAP_COST] }] : []),
+  // turns his present into a good card (user, 2026-12-25: never more than three presents a round). One still owned after Christmas is refunded (see refundTrap).
+  ...(XMAS ? [{ id: 'trap', name: 'Grinch Trap', desc: 'Catches the first dirty trick you open each game, and his present becomes a good card.', costs: [TRAP_COST] }] : []),
 ];
 let owned = loadJSON('pegdrop.shop', {});
 // The Stealer Shield went with the Point Stealer (2026-12-12): its 30 gems are given back, once
 if (owned.shield) { delete owned.shield; localStorage.setItem('pegdrop.shop', JSON.stringify(owned)); addGems(30); }
+// Three presents a round is the most there is (user, 2026-12-25), so a second Extra Present does nothing at Christmas: its 50 gems are given back
+if (XMAS && owned.reroll > 1) { owned.reroll = 1; localStorage.setItem('pegdrop.shop', JSON.stringify(owned)); addGems(50); }
 const perk = id => owned[id] || 0;
 let shopFlashI = -1, shopFlashT = -9, shopWiped = false;   // shopWiped: this game over took the perks away
 let trapUsed = false;   // one catch a game
@@ -763,7 +768,10 @@ function startLevel() {
   chips = []; popups = [];
   for (const p of pegs) if (p.base === 'normal') p.type = 'normal';
   for (const p of pegs) p.opened = false;   // new presents every round
-  dmSays = null; if (XMAS) { layTrick(); if (inDeathMatch(level)) dmGrinch(); }
+  dmSays = null; if (XMAS) {
+    const came = dropIn(); layTrick(); if (inDeathMatch(level)) dmGrinch();
+    if (came && trick) { dmSays = { text: 'THE GRINCH IS HERE!', sub: TRICK_SAYS[trick.id], color: '#8fd14a' }; grin = { x: CX, y: 300, t: -0.9, k: 1.1, amt: 0 }; sfx.grinch(7); }
+  }
   gFly = XMAS && inDeathMatch(level) && trick ? newFly() : null;   // not in the round his trap caught him
   sleigh = sleighs ? { t: 0, sung: false, drops: Array.from({ length: 3 * sleighs }, () => L + BR + Math.random() * (R - L - 2 * BR)).sort((a, b) => a - b) } : null;
   rearm();
@@ -3370,7 +3378,7 @@ const COAL = { id: 'lumpCoal', r: 0, name: 'Lump of Coal', desc: 'A peg turns to
 // Chip Thief: one chip is hidden behind a peg; hit it to win it back with a bonus chip. Grinch's Sleigh: 3 snowballs, each freezing
 // a peg (one with a power, if there is one) and the two beside it; a frozen peg does nothing until its second hit.
 // Santa's gift balls beat them all: they smash coal, thaw pegs at once and chase him out of a pocket.
-// Big Heart (rare): he gives back what he took this game (at least a quarter of the next goal), and you pick from three new presents.
+// Big Heart (rare): he gives back what he took this game (at least a quarter of the next goal), and his present becomes a card.
 const PICKPOCKET = { id: 'pickpocket', r: 0, name: 'Pickpocket', desc: 'He robs one of your best pockets. Hit him twice and the loot pays double.' };
 const CHIPNAP = { id: 'chipnap', r: 0, name: 'Chip Thief', desc: 'He hides one of your chips behind a peg. Hit it to win it back, plus one more.' };
 const GSLEIGH = { id: 'grinchSleigh', r: 0, name: "Grinch's Sleigh", desc: 'He drops 3 snowballs that freeze your pegs. The second hit thaws one.' };
@@ -3394,14 +3402,21 @@ function hideCoal() {
   const lv = lvlOf(level);
   if (!coalAt[lv]) coalAt[lv] = lv === 1 ? 2 + ((Math.random() * 3) | 0) : 1 + ((Math.random() * 4) | 0);   // no presents come before round 1 of level 1
   if (rndOf(level) !== coalAt[lv]) return;
-  const list = TRICKS.filter(u => u !== lastTrick && (u !== SOOTW || sticks.length));
-  offers[(Math.random() * offers.length) | 0] = Math.random() < HEART_ODDS ? HEART : list[(Math.random() * list.length) | 0]; sfx.grinch(5);
+  offers[(Math.random() * offers.length) | 0] = Math.random() < HEART_ODDS ? HEART : anyTrick(); sfx.grinch(5);
+}
+const anyTrick = () => { const list = TRICKS.filter(u => u !== lastTrick && (u !== SOOTW || sticks.length)); return list[(Math.random() * list.length) | 0]; };
+// In rounds 2 to 10 he also comes out by himself, whatever was in the present (user, 2026-12-25: the first 10 rounds a little harder, a lot
+// more of the Grinch). Not after a Change of Heart. It costs no card, and the bot passes round 10 in about 20% of games (25% before).
+const HIS_ROUNDS = 10;
+function dropIn() {
+  if (trickNext || heartCash || level < 2 || level > HIS_ROUNDS) return false;
+  trickNext = lastTrick = anyTrick(); return true;
 }
 const TRICK_SAYS = { sootWall: 'Dodge the soot wall: a black chip loses its pocket\'s money', lumpCoal: `Dodge the coal peg: a black chip loses its pocket's money`, pickpocket: 'He is after a pocket! Hit him twice and the loot pays double',
   chipnap: 'He hid one of your chips! Hit the glowing peg to win it back, plus one more', grinchSleigh: 'Here come snowballs! Hit a frozen peg twice to thaw it' };
 function takeTrick(u) {
   headNote = '';
-  if (u === HEART) { heartCash += heartAmt(); grinTook = 0; offers = pickOffers(); newPresents(); pres.heart = true; return; }
+  if (u === HEART) { heartCash += heartAmt(); grinTook = 0; hisGift(1); pres.heart = true; return; }
   trickNext = lastTrick = u; lastPick = u.name;
   if (nextRound()) return;
   banner = { text: 'THE GRINCH IS HERE!', sub: TRICK_SAYS[u.id], t: -0.6, color: '#8fd14a' };
@@ -3794,16 +3809,18 @@ function pickPresent(i) {
 }
 function takePresent() {
   if (!giftShown()) return;
-  if (pres.trapped) { sfx.card(); offers = pickOffers(); newPresents(); pres.fresh = true; return; }   // the Grinch Trap got him
+  if (pres.trapped) { hisGift(3); return; }   // the Grinch Trap got him: a good card, 3 stars or better
   if (isTrick(offers[pres.open])) { sfx.card(); takeTrick(offers[pres.open]); } else takeUpgrade(offers[pres.open]);
 }
+// The Grinch's own present becomes one card, and that is the one you get: no second set of presents (user, 2026-12-25)
+function hisGift(min) {
+  const u = offers[pres.open] = weightedPick(UPGRADES.filter(u => u.r >= min && offerable(u) && !offers.includes(u)), 1)[0];
+  Object.assign(pres, { trapped: false, popped: true, gift: true, at: time - GIFT_SHAKE }); sfx.present(); if (u.r >= 3) sfx.big();
+}
+const lastPresent = () => rerolls <= 0 || pres.gift || pres.gone.length >= offers.length - 1;   // nothing left to open
 function openAnother() {
-  if (!giftShown() || rerolls <= 0 || isTrick(offers[pres.open])) return;   // his tricks can't be given back
+  if (!giftShown() || lastPresent() || isTrick(offers[pres.open])) return;   // his tricks can't be given back
   rerolls--; pres.gone.push(pres.open); pres.open = -1; sfx.card();
-  if (pres.gone.length >= offers.length) {   // all three opened (Extra Reroll): three new ones
-    const old = offers.map(u => u.id);
-    offers = weightedPick(UPGRADES.filter(u => offerable(u) && !old.includes(u.id)), 3); newPresents();
-  }
 }
 function giftStep() {
   if (pres.open < 0 || pres.popped || time - pres.at < GIFT_SHAKE) return;
@@ -3930,7 +3947,7 @@ function drawPresents() {
   const mid = CARD_Y + CARD_H / 2 + 10, px = i => cardX(i) + CARD_W / 2, open = pres.open, t = time - pres.at, locked = time - upgradeAt < CARD_LOCK;
   if (open < 0) {
     const grinch = offers.some((u, i) => isTrick(u) && !pres.gone.includes(i));
-    const head = grinch ? 'HA HA! ONE OF THESE HIDES A DIRTY TRICK!' : pres.heart ? 'A PRESENT FROM THE GRINCH!' : pres.fresh ? 'THREE NEW PRESENTS!' : pres.gone.length ? 'PICK ANOTHER PRESENT!' : 'PICK A PRESENT!';
+    const head = grinch ? 'HA HA! ONE OF THESE HIDES A DIRTY TRICK!' : pres.gone.length ? 'PICK ANOTHER PRESENT!' : 'PICK A PRESENT!';
     still(head, CX, 250, 1000, 110, () => fitText(head, 0, 0, 46, 900, grinch ? '#b9e87c' : '#ffffff', 'center', '900', 20));
     if (grinch) still('grinch', 1545, 300, 220, 260, () => drawGrinch(0, 0, 1.35));
     offers.forEach((u, i) => {
@@ -3949,7 +3966,7 @@ function drawPresents() {
     }
     return;
   }
-  const u = offers[open], coal = isTrick(u), heart = u === HEART, trapped = pres.trapped, rar = giftRar(u), last = rerolls <= 0 || coal, shown = t >= GIFT_SHOWN;
+  const u = offers[open], coal = isTrick(u), heart = u === HEART, trapped = pres.trapped, rar = giftRar(u), last = lastPresent() || coal, shown = t >= GIFT_SHOWN;
   // the other two wait at the sides; with no picks left they show what you missed
   [0, 1, 2].filter(i => i !== open && offers[i]).forEach((i, s) => {
     const x = s ? cardX(2) + CARD_W / 2 + 40 : cardX(0) + CARD_W / 2 - 40, seen = pres.gone.includes(i);
@@ -3962,10 +3979,10 @@ function drawPresents() {
   giftOpening(u, t, px(open), mid, shown && cardAt(mx, my) === 1);
   if (t < GIFT_SHAKE) return;
   if (trapped) drawTrap(CX, mid - CARD_H / 2 + 148, t - GIFT_SHAKE - 0.35);
-  text(trapped ? 'SNAP! YOU CAUGHT THE GRINCH!' : heart ? 'HIS HEART GREW THREE SIZES!' : coal ? 'HA HA HA!' : u.r >= 5 ? 'LEGENDARY!' : u.r >= 3 ? 'WHAT A GIFT!' : 'YOU GOT', CX, 244, 40, trapped ? '#ffe9a0' : u.r >= 3 || coal ? rar.color : '#ffffff', 'center', '900', 18);
+  text(trapped ? 'SNAP! YOU CAUGHT THE GRINCH!' : heart ? 'HIS HEART GREW THREE SIZES!' : coal ? 'HA HA HA!' : pres.heart ? 'A PRESENT FROM THE GRINCH!' : pres.gift ? 'THE GRINCH DROPPED THIS!' : u.r >= 5 ? 'LEGENDARY!' : u.r >= 3 ? 'WHAT A GIFT!' : 'YOU GOT', CX, 244, 40, trapped ? '#ffe9a0' : u.r >= 3 || coal ? rar.color : '#ffffff', 'center', '900', 18);
   if (!shown) return;
-  button('giftTake', (trapped ? 'NEW PRESENTS!' : heart ? 'I\'M SORRY!' : coal ? 'OH NO!' : u.place ? 'PLACE IT' : 'TAKE IT') + (LITE ? '' : '  (press Space)'), last ? CX - 190 : CX - 420, RR_Y - 30, 380, RR_H, C.gold, true, 27);
-  if (coal) text(trapped ? 'His trick is cancelled. Pick from three new presents' : heart ? `He gives you ${money(heartAmt())}, and you still get a present` : 'His tricks can\'t be given back. Good luck!', CX, RR_Y + 62, 22, trapped ? '#ffe9a0' : heart ? '#ffd3e2' : '#b9e87c', 'center', '700');
+  button('giftTake', (trapped ? 'SEE YOUR CARD' : heart ? 'I\'M SORRY!' : coal ? 'OH NO!' : u.place ? 'PLACE IT' : 'TAKE IT') + (LITE ? '' : '  (press Space)'), last ? CX - 190 : CX - 420, RR_Y - 30, 380, RR_H, C.gold, true, 27);
+  if (coal) text(trapped ? 'His trick is cancelled, and his present is now a good card' : heart ? `He gives you ${money(heartAmt())}, and you still get a present` : 'His tricks can\'t be given back. Good luck!', CX, RR_Y + 62, 22, trapped ? '#ffe9a0' : heart ? '#ffd3e2' : '#b9e87c', 'center', '700');
   if (!last) {
     button('giftSwap', `OPEN ANOTHER${rerolls > 1 ? ' x' + rerolls : ''}  (press R)`, CX + 40, RR_Y - 30, 380, RR_H, C.teal, true, 27);
     text('Open another and you give this one up for good', CX, RR_Y + 62, 22, 'rgba(255,255,255,0.65)', 'center', '700');
