@@ -350,8 +350,9 @@ let state = 'title';   // title | upgrade | wheel | place | play | over | news
 // 'YYYY-MM-DD' + letter form. With no saved id, or nothing newer than it, the newest update shows, so the box is never empty.
 // The box scrolls (user, 2026-12-12): mouse wheel, the scroll bar on the right (drag it or click the track), arrow keys.
 // What goes in it (user, 2026-12-12): new features and bug fixes only, never looks-only (cosmetic) changes.
-const NEWS_ID = XMAS ? '2026-12-25b' : '2026-12-25';   // an update with only Christmas lines needs a second id for normal days, or What's New is empty then; the Christmas lines only show while Christmas is on
+const NEWS_ID = '2026-12-25c';   // an update with only Christmas lines needs a second id for normal days, or What's New is empty then; the Christmas lines only show while Christmas is on
 const NEWS_ALL = [
+  ['DROP WITH EITHER MOUSE BUTTON', 'The right mouse button now drops balls on the board, just like the left one.', '2026-12-25c'],
   ...(XMAS ? [['MORE GRINCH IN THE FIRST 10 ROUNDS', 'From round 2 to round 10 he comes out every round and plays a dirty trick on your board.', '2026-12-25b']] : []),
   ...(XMAS ? [['THE GRINCH TRAP PAYS OFF', 'Catch the Grinch and his present turns into a good card, 3 stars or better, instead of three new presents.', '2026-12-25b']] : []),
   ...(XMAS ? [['THREE PRESENTS A ROUND', 'Extra Present has one level now: open all three, keep the last. A second one is refunded.', '2026-12-25b']] : []),
@@ -1633,6 +1634,8 @@ cv.addEventListener('wheel', e => {
 }, { passive: false });
 cv.addEventListener('pointerup', () => { newsDrag = null; volDrag = false; });
 cv.addEventListener('pointermove', e => {
+  // A second mouse button pressed while the first is still down comes as a move, not as a pointerdown
+  if (e.pointerType === 'mouse' && (e.button === 0 || e.button === 2) && (e.buttons & (e.button ? 2 : 1))) { press(e); return; }
   const p = toLogical(e); mx = p.x; my = p.y; aimX = clampAim(p.x);
   if (volDrag && state === 'settings') setVolume((p.x - SET_TX) / SET_TW * 100);
   if (newsDrag && state === 'news') {   // the thumb moves with the pointer; dragging the list itself (a finger) moves it the other way
@@ -1648,11 +1651,16 @@ function phoneFullscreen() {
     .then(() => screen.orientation && screen.orientation.lock && screen.orientation.lock('landscape'))
     .catch(() => {});
 }
-cv.addEventListener('pointerdown', e => {
+cv.addEventListener('pointerdown', press);
+function press(e) {
   phoneFullscreen();
   if (portrait()) return;
   audioOn();
   const p = toLogical(e); mx = p.x; my = p.y;
+  if (e.button === 2) {   // the right button drops balls too, but presses nothing else (user, 2026-12-25)
+    if (state === 'play' && p.x >= CAB.l && p.x <= CAB.r && p.y >= CAB.t && p.y <= CAB.b && !btnAt(p.x, p.y)) { aimX = clampAim(p.x); drop(); }
+    return;
+  }
   if (e.button !== 0) return;
   if (state === 'news' && !newsPage && newsMax() > 0) {   // the scroll bar: drag the thumb, or click the track to jump
     const sb = newsBar();
@@ -1677,7 +1685,7 @@ cv.addEventListener('pointerdown', e => {
   if (state === 'play' && !(p.x >= CAB.l && p.x <= CAB.r && p.y >= CAB.t && p.y <= CAB.b)) return;
   if (state === 'jackpot' && jp && jp.phase === 'aim' && !(p.x >= SLOT_BOX.l && p.x <= SLOT_BOX.r && p.y >= SLOT_BOX.t && p.y <= SLOT_BOX.b)) return;
   primaryAction();
-});
+}
 function clampAim(x) { return Math.max(L + BR, Math.min(R - BR, x)); }
 function pressBtn(id) {
   sfx.card();
